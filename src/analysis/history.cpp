@@ -385,9 +385,8 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
   // magnetic field if desired later this also lets us calculate enthalpy
   // we also need the lapse to get the time dependent velocity
   auto &resolved_pkgs = pmesh->resolved_packages;
-  static auto desc =
-      MakePackDescriptor<c::density, p::density, p::ye, p::temperature, p::velocity>(
-          resolved_pkgs.get());
+  static auto desc = MakePackDescriptor<p::density, p::ye, p::temperature, p::velocity>(
+      resolved_pkgs.get());
 
   auto v = desc.GetPack(md);
   const int nblocks = v.GetNBlocks();
@@ -405,44 +404,55 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
   Real result;
 
   parthenon::par_reduce(
-        parthenon::LoopPatternMDRange(),
-        "Calculates total explosion energy for progenitor.", DevExecSpace(), 0,
-        nblocks - 1, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
-        KOKKOS_LAMBDA(const int b, const int k, const int j, const int i,
-                      Real &lresult) {
-          
-          // getting eos quantities
-          Real lambda[2];
-          lambda[0] = v(b, p::ye(), k, j, i);
-          const Real P = eos.PressureFromDensityTemperature(
-              v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
-          const Real eps = eos.InternalEnergyFromDensityTemperature(
-              v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
-          const Real rho = v(b, p::density(), k, j, i);
-          const Real crho = v(b, c::density(), k, j, i);
-          
-          // enthalpy and u^t(W, alpha)
-          const Real h = 1 - eps - robust::ratio(P, rho);
-          // is cell center fine here for W?
-          const Real vcon[3] = {v(b, p::velocity(0), k, j, i),
-                      v(b, p::velocity(1), k, j, i),
-                      v(b, p::velocity(2), k, j, i)};
-          const Real W = phoebus::GetLorentzFactor( vcon, geom, CellLocation::Cent, b, k, j, i);
-          const Real alpha = geom.Lapse(CellLocation::Cent, b, k, j, i); 
-          const Real ut = robust::ratio(W, alpha);
+      parthenon::LoopPatternMDRange(),
+      "Calculates total explosion energy for progenitor.", DevExecSpace(), 0, nblocks - 1,
+      kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
+      KOKKOS_LAMBDA(const int b, const int k, const int j, const int i, Real &lresult) {
+        // getting eos quantities
+        Real lambda[2];
+        lambda[0] = v(b, p::ye(), k, j, i);
+        const Real P = eos.PressureFromDensityTemperature(
+            v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
+        const Real eps = eos.InternalEnergyFromDensityTemperature(
+            v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
+        const Real eps0 = eos.InternalEnergyFromDensityTemperature(
+            v(b, p::density(), k, j, i), 0, lambda);
+        const Real rho = v(b, p::density(), k, j, i);
 
-          // calculated bounded criterion (bernoulli and modified bern.) over full region
-          const Real bernoulli = (-1. * h * ut) > 1.; // bernoulli: -h u^t > 1
-          const bool isbound = modified ? bernoulli + ( (alpha * P) / (rho * W)) : bernoulli; // if modified: -h u^t > 1 + (alpha P / W rho )
+        // enthalpy and u^t
+        // we remove the zero point energy eps0 (bertranhandy & o'connor 2020)
+        const Real h = 1 + (eps - eps0) + robust::ratio(P, rho);
+        // is cell center fine here for W?
+        const Real vcon[3] = {v(b, p::velocity(0), k, j, i),
+                              v(b, p::velocity(1), k, j, i),
+                              v(b, p::velocity(2), k, j, i)};
+        const Real W =
+            phoebus::GetLorentzFactor(vcon, geom, CellLocation::Cent, b, k, j, i);
+        const Real alpha = geom.Lapse(CellLocation::Cent, b, k, j, i);
+        // TODO: is this the correct version of u_t? this might actually be u^t; need to
+        // lower index.
+        // const Real ut = robust::ratio(W, alpha);
+        Real u[Geometry::NDFULL];                      // four velocity (contravariant)
+        Real gcov[Geometry::NDFULL][Geometry::NDFULL]; // full metric (covariant)
+        phoebus::GetFourVelocity(vcon, geom, CellLocation::Cent, b, k, j, i, u);
+        geom.SpacetimeMetric(CellLocation::Cent, b, k, j, i, gcov);
+        const Real ut = u[0] * gcov[0][0]; // lowering index, u^t -> u_t
 
-          // sqrt of gamma
-          const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i);
+        // calculated bounded criterion (bernoulli and modified bern.) over full region
+        const Real bernoulli = (-1. * h * ut); // bernoulli: -h u_t > 1
+        const Real criterion = modified ? 1. + ((alpha * P) / (rho * W))
+                                        : 1.; // if modified:  1 + (alpha P / W rho )
+        const bool unbound = bernoulli > criterion ? true : false;
 
-          if (isbound) {
-            lresult += detg * (crho - rho); // Ekin = detg (W - 1) rho d^3x = detg (c::density - p::density)
-            lresult += detg * crho * eps;  // Eint = detg W rho eps d^3x = = detg (c::density * sie(rho, T))
-          }
-        }, result); 
+        // sqrt of gamma
+        const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i);
+
+        if (unbound) {
+          lresult += detg * (W - 1.) * rho; // Ekin = detg (W - 1) rho d^3x
+          lresult += detg * W * rho * eps;  // Eint = detg W rho eps d^3x
+        }
+      },
+      result);
 
   return result; // make sure this is implemented in progenitor history.
 
