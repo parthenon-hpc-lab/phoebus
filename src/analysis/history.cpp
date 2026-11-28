@@ -417,6 +417,7 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
         const Real eps0 = eos.InternalEnergyFromDensityTemperature(
             v(b, p::density(), k, j, i), 0, lambda);
+
         const Real rho = v(b, p::density(), k, j, i);
 
         // enthalpy and u^t
@@ -429,14 +430,14 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
         const Real W =
             phoebus::GetLorentzFactor(vcon, geom, CellLocation::Cent, b, k, j, i);
         const Real alpha = geom.Lapse(CellLocation::Cent, b, k, j, i);
-        // TODO: is this the correct version of u_t? this might actually be u^t; need to
-        // lower index.
-        // const Real ut = robust::ratio(W, alpha);
+        
         Real u[Geometry::NDFULL];                      // four velocity (contravariant)
         Real gcov[Geometry::NDFULL][Geometry::NDFULL]; // full metric (covariant)
         phoebus::GetFourVelocity(vcon, geom, CellLocation::Cent, b, k, j, i, u);
         geom.SpacetimeMetric(CellLocation::Cent, b, k, j, i, gcov);
-        const Real ut = u[0] * gcov[0][0]; // lowering index, u^t -> u_t
+        // lowering index with full metric...
+	Real ut = 0.;
+	for (int mu = 0; mu < Geometry::NDFULL; ++mu) ut += gcov[0][mu] * u[mu];
 
         // calculated bounded criterion (bernoulli and modified bern.) over full region
         const Real bernoulli = (-1. * h * ut); // bernoulli: -h u_t > 1
@@ -444,17 +445,30 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
                                         : 1.; // if modified:  1 + (alpha P / W rho )
         const bool unbound = bernoulli > criterion ? true : false;
 
+	// we also want to make sure radial velocity > 0 (maybe not necessary?)
+	Real X[Geometry::NDFULL];
+	geom.Coords(CellLocation::Cent, b, k, j, i, X);
+	// projection of velocity to cartesian
+	// not super robust to GR cases, likely sufficent for ccsne
+	const Real v_r = X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; 
         // sqrt of gamma
         const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i);
 
-        if (unbound) {
-          lresult += detg * (W - 1.) * rho; // Ekin = detg (W - 1) rho d^3x
-          lresult += detg * W * rho * eps;  // Eint = detg W rho eps d^3x
-        }
+	// d^3x for integral
+	const auto &coords = v.GetCoordinates(b);
+	const Real dx1 = coords.CellWidthFA(X1DIR, k, j, i);
+        const Real dx2 = coords.CellWidthFA(X2DIR, k, j, i);
+        const Real dx3 = coords.CellWidthFA(X3DIR, k, j, i);
+        
+	if (unbound && v_r > 0) {
+          lresult += (W - 1.) * rho; // Ekin = detg (W - 1) rho d^3x
+          lresult += W * rho * (eps - eps0);  // Eth = detg W rho (eps-eps0) d^3x
+          lresult *= detg * dx1 * dx2 * dx3;
+	}
       },
       result);
 
-  return result; // make sure this is implemented in progenitor history.
+  return result;
 
 } // explosion energy
 
