@@ -161,13 +161,16 @@ std::shared_ptr<StateDescriptor> Initialize(ParameterInput *pin) {
   auto Eexpl = [](MeshData<Real> *md) {
     return History::CalculateExplosionEnergy(md, false);
   };
-
   auto Eexpl_mod = [](MeshData<Real> *md) {
     return History::CalculateExplosionEnergy(md, true);
+  };
+  auto Mejecta = [](MeshData<Real> *md) {
+    return History::CalculateEjectaMass(md);
   };
 
   hst_vars.emplace_back(HistoryOutputVar(HstSum, Eexpl, "E_expl"));
   hst_vars.emplace_back(HistoryOutputVar(HstSum, Eexpl_mod, "E_expl (mod.)"));
+  hst_vars.emplace_back(HistoryOutputVar(HstSum, Mejecta, "M_ejecta"));
 
   auto Mgain = [](MeshData<Real> *md) {
     return ReduceInGain<fluid_cons::density>(md, 1, 0);

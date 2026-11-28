@@ -377,12 +377,10 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
   // namespaces, etc.
   using parthenon::MakePackDescriptor;
   namespace p = fluid_prim;
-  namespace c = fluid_cons;
   auto *pmb = md->GetParentPointer();
   Mesh *pmesh = md->GetMeshPointer();
 
-  // we'll need rho (prim and cons), sie(rho, T, ye), W(rho), velocity >> can add comoving
-  // magnetic field if desired later this also lets us calculate enthalpy
+  // can add comoving magnetic field if desired later
   // we also need the lapse to get the time dependent velocity
   auto &resolved_pkgs = pmesh->resolved_packages;
   static auto desc = MakePackDescriptor<p::density, p::ye, p::temperature, p::velocity>(
@@ -393,11 +391,6 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
 
   // needed because our conserved variables are densitized
   auto geom = Geometry::GetCoordinateSystem(md);
-
-  // pull in progenitor properties, bounce criterion
-  auto progen = pmb->packages.Get("progenitor").get(); // actual progenitor package
-  const auto progenitor_enabled = progen->Param<bool>("enabled");
-  auto post_bounce = progen->MutableParam<bool>("post_bounce");
   // also getting the eos package (on device) for sie/pressure calc
   auto eos = pmb->packages.Get("eos")->Param<Microphysics::EOS::EOS>("d.EOS");
 
@@ -435,9 +428,10 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
         Real gcov[Geometry::NDFULL][Geometry::NDFULL]; // full metric (covariant)
         phoebus::GetFourVelocity(vcon, geom, CellLocation::Cent, b, k, j, i, u);
         geom.SpacetimeMetric(CellLocation::Cent, b, k, j, i, gcov);
+        
         // lowering index with full metric...
-	Real ut = 0.;
-	for (int mu = 0; mu < Geometry::NDFULL; ++mu) ut += gcov[0][mu] * u[mu];
+	      Real ut = 0.;
+	      for (int mu = 0; mu < Geometry::NDFULL; ++mu) ut += gcov[0][mu] * u[mu];
 
         // calculated bounded criterion (bernoulli and modified bern.) over full region
         const Real bernoulli = (-1. * h * ut); // bernoulli: -h u_t > 1
@@ -445,31 +439,112 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
                                         : 1.; // if modified:  1 + (alpha P / W rho )
         const bool unbound = bernoulli > criterion ? true : false;
 
-	// we also want to make sure radial velocity > 0 (maybe not necessary?)
-	Real X[Geometry::NDFULL];
-	geom.Coords(CellLocation::Cent, b, k, j, i, X);
-	// projection of velocity to cartesian
-	// not super robust to GR cases, likely sufficent for ccsne
-	const Real v_r = X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; 
-        // sqrt of gamma
-        const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i);
+        // we also want to make sure radial velocity > 0 (maybe not necessary?)
+        Real X[Geometry::NDFULL];
+        geom.Coords(CellLocation::Cent, b, k, j, i, X);
+        // not super robust to GR cases, likely sufficent for ccsne
+        const Real v_r = X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; // projection to cartesian
+        const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i); // sqrt of gamma
 
-	// d^3x for integral
-	const auto &coords = v.GetCoordinates(b);
-	const Real dx1 = coords.CellWidthFA(X1DIR, k, j, i);
+        // d^3x for integral
+        const auto &coords = v.GetCoordinates(b);
+        const Real dx1 = coords.CellWidthFA(X1DIR, k, j, i);
         const Real dx2 = coords.CellWidthFA(X2DIR, k, j, i);
         const Real dx3 = coords.CellWidthFA(X3DIR, k, j, i);
         
-	if (unbound && v_r > 0) {
-          lresult += (W - 1.) * rho; // Ekin = detg (W - 1) rho d^3x
-          lresult += W * rho * (eps - eps0);  // Eth = detg W rho (eps-eps0) d^3x
-          lresult *= detg * dx1 * dx2 * dx3;
-	}
+        if (unbound && v_r > 0) {
+                lresult += (W - 1.) * rho; // Ekin = detg (W - 1) rho d^3x
+                lresult += W * rho * (eps - eps0);  // Eth = detg W rho (eps-eps0) d^3x
+                lresult *= detg * dx1 * dx2 * dx3;
+        }
       },
       result);
-
   return result;
-
 } // explosion energy
+
+Real CalculateEjectaMass(MeshData<Real> *md) {
+
+  // coords/bounds
+  const auto ib = md->GetBoundsI(IndexDomain::interior);
+  const auto jb = md->GetBoundsJ(IndexDomain::interior);
+  const auto kb = md->GetBoundsK(IndexDomain::interior);
+
+  // namespaces, etc.
+  using parthenon::MakePackDescriptor;
+  namespace p = fluid_prim;
+  auto *pmb = md->GetParentPointer();
+  Mesh *pmesh = md->GetMeshPointer();
+
+  // can add comoving magnetic field if desired later
+  // we also need the lapse to get the time dependent velocity
+  auto &resolved_pkgs = pmesh->resolved_packages;
+  static auto desc = MakePackDescriptor<p::density, p::ye, p::temperature>(resolved_pkgs.get());
+
+  auto v = desc.GetPack(md);
+  const int nblocks = v.GetNBlocks();
+
+  // needed because our conserved variables are densitized
+  auto geom = Geometry::GetCoordinateSystem(md);
+
+  // pull in progenitor properties, bounce criterion
+  auto progen = pmb->packages.Get("progenitor").get(); // actual progenitor package
+  auto post_bounce = progen->MutableParam<bool>("post_bounce");
+    // also getting the eos package (on device) for sie/pressure calc
+  auto eos = pmb->packages.Get("eos")->Param<Microphysics::EOS::EOS>("d.EOS");
+
+  Real result;
+
+  parthenon::par_reduce(
+      parthenon::LoopPatternMDRange(),
+      "Calculates ejecta mass for progenitor.", DevExecSpace(), 0, nblocks - 1,
+      kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
+      KOKKOS_LAMBDA(const int b, const int k, const int j, const int i, Real &lresult) {
+
+      // getting eos quantities
+      Real lambda[2];
+      lambda[0] = v(b, p::ye(), k, j, i);
+      const Real P = eos.PressureFromDensityTemperature(
+          v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
+      const Real eps = eos.InternalEnergyFromDensityTemperature(
+          v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
+      const Real eps0 = eos.InternalEnergyFromDensityTemperature(
+          v(b, p::density(), k, j, i), 0, lambda);
+
+      const Real rho = v(b, p::density(), k, j, i);
+
+      // enthalpy and u^t
+      // we remove the zero point energy eps0 (bertranhandy & o'connor 2020)
+      const Real h = 1 + (eps - eps0) + robust::ratio(P, rho);
+      const Real vcon[3] = {v(b, p::velocity(0), k, j, i),
+                            v(b, p::velocity(1), k, j, i),
+                            v(b, p::velocity(2), k, j, i)};
+      const Real W =
+          phoebus::GetLorentzFactor(vcon, geom, CellLocation::Cent, b, k, j, i);
+      
+      Real u[Geometry::NDFULL];                      // four velocity (contravariant)
+      Real gcov[Geometry::NDFULL][Geometry::NDFULL]; // full metric (covariant)
+      phoebus::GetFourVelocity(vcon, geom, CellLocation::Cent, b, k, j, i, u);
+      geom.SpacetimeMetric(CellLocation::Cent, b, k, j, i, gcov);
+      
+      // lowering index with full metric...
+      Real ut = 0.;
+      for (int mu = 0; mu < Geometry::NDFULL; ++mu) ut += gcov[0][mu] * u[mu];
+
+      // calculated bounded criterion (bernoulli and modified bern.) over full region
+      const bool unbound = (-1. * h * ut) > 1. ? true : false; // bernoulli: -h u_t > 1
+      const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i); // sqrt of gamma
+      // d^3x for integral
+      const auto &coords = v.GetCoordinates(b);
+      const Real dx1 = coords.CellWidthFA(X1DIR, k, j, i);
+      const Real dx2 = coords.CellWidthFA(X2DIR, k, j, i);
+      const Real dx3 = coords.CellWidthFA(X3DIR, k, j, i);
+        
+      if (unbound) {
+        lresult += W * rho * detg * dx1 * dx2 * dx3
+        }
+      },
+      result);
+  return result;
+}
 
 } // namespace History
