@@ -89,6 +89,7 @@ std::shared_ptr<StateDescriptor> Initialize(ParameterInput *pin) {
   auto Srr_adm_dev = Srr_adm.getOnDevice();
 
   // Post-processing params
+  Real pns_surf_tol = pin->GetOrAddReal("progenitor", "pns_surf_tol", 0.05);
   Real outside_pns_threshold =
       pin->GetOrAddReal("progenitor", "outside_pns_threshold",
                         2.42e-5); // corresponds to entropy > 3 kb/baryon
@@ -139,7 +140,9 @@ std::shared_ptr<StateDescriptor> Initialize(ParameterInput *pin) {
   // initial model state
   params.Add("post_bounce_model", post_bounce_model);
 
-  // TODO: add params for toatl/final explosion energy?? or not necessary
+  // criterion for PNS isodensity surface (Perego et al. 2015)
+  params.Add("pns_surf_rho", Constants::PNS_SURF * DensityCGSToCode);
+  params.Add("pns_surf_tol", pns_surf_tol);
 
   params.Add("outside_pns_threshold", outside_pns_threshold);
   params.Add("inside_pns_threshold", inside_pns_threshold);
@@ -164,13 +167,13 @@ std::shared_ptr<StateDescriptor> Initialize(ParameterInput *pin) {
   auto Eexpl_mod = [](MeshData<Real> *md) {
     return History::CalculateExplosionEnergy(md, true);
   };
-  auto Mejecta = [](MeshData<Real> *md) {
-    return History::CalculateEjectaMass(md);
-  };
+  auto Mejecta = [](MeshData<Real> *md) { return History::CalculateEjectaMass(md); };
+  auto PnsRad = [](MeshData<Real> *md) { return History::CalculatePNSRadius(md); };
 
   hst_vars.emplace_back(HistoryOutputVar(HstSum, Eexpl, "E_expl"));
   hst_vars.emplace_back(HistoryOutputVar(HstSum, Eexpl_mod, "E_expl (mod.)"));
   hst_vars.emplace_back(HistoryOutputVar(HstSum, Mejecta, "M_ejecta"));
+  hst_vars.emplace_back(HistoryOutputVar(HstMax, PnsRad, "PNS radius"));
 
   auto Mgain = [](MeshData<Real> *md) {
     return ReduceInGain<fluid_cons::density>(md, 1, 0);
