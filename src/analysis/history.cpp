@@ -394,7 +394,7 @@ Real CalculateExplosionEnergy(MeshData<Real> *md) {
   // also getting the eos package (on device) for sie/pressure calc
   auto eos = pmb->packages.Get("eos")->Param<Microphysics::EOS::EOS>("d.EOS");
   // lowest possible enthalpy, h -> hmin > 0 instead of h -> 1
-  auto h_min = pmb->packages.Get("eos")->Param<Real>("h_min"); 
+  auto h_min = pmb->packages.Get("eos")->Param<Real>("h_min");
 
   Real result;
 
@@ -445,12 +445,11 @@ Real CalculateExplosionEnergy(MeshData<Real> *md) {
         Real X[Geometry::NDFULL];
         geom.Coords(CellLocation::Cent, b, k, j, i, X);
         // not super robust to GR cases, likely sufficent for ccsne
-        const Real v_r = X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; // projection to cartesian
+        const Real v_r =
+            X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; // projection to cartesian
 
         if (unbound && (v_r > 0)) {
-          lresult += (W - 1.) * rho;         // Ekin = detg (W - 1) rho d^3x
-          lresult += W * rho * eps; // Eth = detg W rho eps d^3x
-          lresult *= detg * vol;
+          lresult += ((W - 1.) + (W * eps)) * rho * detg * vol; // Ekin + Eint
         }
       },
       result);
@@ -480,7 +479,7 @@ Real CalculateEjectaMass(MeshData<Real> *md) {
   // also getting the eos package (on device) for sie/pressure calc
   auto eos = pmb->packages.Get("eos")->Param<Microphysics::EOS::EOS>("d.EOS");
   // lowest possible enthalpy, h -> hmin > 0 instead of h -> 1
-  auto h_min = pmb->packages.Get("eos")->Param<Real>("h_min"); 
+  auto h_min = pmb->packages.Get("eos")->Param<Real>("h_min");
 
   // coords/bounds
   const auto ib = md->GetBoundsI(IndexDomain::interior);
