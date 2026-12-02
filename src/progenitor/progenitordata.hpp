@@ -38,7 +38,7 @@ namespace Constants {
 
 const Real BOUNCE_DENS = 2.0e14; // g/cm^3
 const Real BOUNCE_ENTR = 3.0;    // kB/baryon
-const Real PNS_SURF = 1.e11 // g/cm^3, Perego et al. 2015
+const Real PNS_SURF = 1.e11; // g/cm^3, Perego et al. 2015
 } // namespace Constants
 
 } // namespace Progenitor

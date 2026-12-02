@@ -366,8 +366,8 @@ Real CalculateMdot(MeshData<Real> *md, Real rc, bool gain) {
   return result;
 } // mdot
 
-// using the method of Shankar et al. 2026 + Kaustan et al. 2015 bounded criterion
-Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
+// using the method of Shankar et al. 2026 + Kaustan et al. 2015 bounding criterion
+Real CalculateExplosionEnergy(MeshData<Real> *md) {
 
   // coords/bounds
   const auto ib = md->GetBoundsI(IndexDomain::interior);
@@ -393,6 +393,8 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
   auto geom = Geometry::GetCoordinateSystem(md);
   // also getting the eos package (on device) for sie/pressure calc
   auto eos = pmb->packages.Get("eos")->Param<Microphysics::EOS::EOS>("d.EOS");
+  // lowest possible enthalpy, h -> hmin > 0 instead of h -> 1
+  auto h_min = pmb->packages.Get("eos")->Param<Real>("h_min"); 
 
   Real result;
 
@@ -408,15 +410,11 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
         const Real eps = eos.InternalEnergyFromDensityTemperature(
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
-        const Real eps0 = eos.InternalEnergyFromDensityTemperature(
-            v(b, p::density(), k, j, i), 0, lambda);
 
         const Real rho = v(b, p::density(), k, j, i);
 
         // enthalpy and u^t
-        // we remove the zero point energy eps0 (bertranhandy & o'connor 2020)
-        const Real h = 1 + (eps - eps0) + robust::ratio(P, rho);
-        // is cell center fine here for W?
+        const Real h = 1 + eps + robust::ratio(P, rho);
         const Real vcon[3] = {v(b, p::velocity(0), k, j, i),
                               v(b, p::velocity(1), k, j, i),
                               v(b, p::velocity(2), k, j, i)};
@@ -434,43 +432,35 @@ Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified) {
         for (int mu = 0; mu < Geometry::NDFULL; ++mu)
           ut += gcov[0][mu] * u[mu];
 
-        // calculated bounded criterion (bernoulli and modified bern.) over full region
-        const Real bernoulli = (-1. * h * ut); // bernoulli: -h u_t > 1
-        const Real criterion = modified ? 1. + ((alpha * P) / (rho * W))
-                                        : 1.; // if modified:  1 + (alpha P / W rho )
-        const bool unbound = bernoulli > criterion ? true : false;
+        // calculated bounded criterion (-h u_t > h_min) over full region
+        const bool unbound = (-1. * h * ut) > h_min;
+
+        // d^3x for integral
+        const auto &coords = v.GetCoordinates(b);
+        const Real vol = coords.CellVolume(k, j, i);
+
+        const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i); // sqrt of gamma
 
         // we also want to make sure radial velocity > 0 (maybe not necessary?)
         Real X[Geometry::NDFULL];
         geom.Coords(CellLocation::Cent, b, k, j, i, X);
         // not super robust to GR cases, likely sufficent for ccsne
-        const Real v_r =
-            X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; // projection to cartesian
-        const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i); // sqrt of gamma
+        const Real v_r = X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; // projection to cartesian
 
-        // d^3x for integral
-        const auto &coords = v.GetCoordinates(b);
-        const Real dx1 = coords.CellWidthFA(X1DIR, k, j, i);
-        const Real dx2 = coords.CellWidthFA(X2DIR, k, j, i);
-        const Real dx3 = coords.CellWidthFA(X3DIR, k, j, i);
-
-        if (unbound && v_r > 0) {
+        if (unbound && (v_r > 0)) {
           lresult += (W - 1.) * rho;         // Ekin = detg (W - 1) rho d^3x
-          lresult += W * rho * (eps - eps0); // Eth = detg W rho (eps-eps0) d^3x
-          lresult *= detg * dx1 * dx2 * dx3;
+          lresult += W * rho * eps; // Eth = detg W rho eps d^3x
+          lresult *= detg * vol;
         }
       },
       result);
+
   return result;
 } // explosion energy
 
 // method from Shankar et al. 2026
+// TODO: why isn't this working correctly?? double check calculations
 Real CalculateEjectaMass(MeshData<Real> *md) {
-
-  // coords/bounds
-  const auto ib = md->GetBoundsI(IndexDomain::interior);
-  const auto jb = md->GetBoundsJ(IndexDomain::interior);
-  const auto kb = md->GetBoundsK(IndexDomain::interior);
 
   // namespaces, etc.
   using parthenon::MakePackDescriptor;
@@ -478,23 +468,36 @@ Real CalculateEjectaMass(MeshData<Real> *md) {
   auto *pmb = md->GetParentPointer();
   Mesh *pmesh = md->GetMeshPointer();
 
+  // pull in progenitor properties, bounce criterion
+  auto progen = pmb->packages.Get("progenitor").get(); // actual progenitor package
+  auto post_bounce = progen->Param<bool>("post_bounce");
+
+  // if we haven't bounced, save memory/calculation time
+  if (!post_bounce) {
+    return 0.0;
+  }
+
+  // also getting the eos package (on device) for sie/pressure calc
+  auto eos = pmb->packages.Get("eos")->Param<Microphysics::EOS::EOS>("d.EOS");
+  // lowest possible enthalpy, h -> hmin > 0 instead of h -> 1
+  auto h_min = pmb->packages.Get("eos")->Param<Real>("h_min"); 
+
+  // coords/bounds
+  const auto ib = md->GetBoundsI(IndexDomain::interior);
+  const auto jb = md->GetBoundsJ(IndexDomain::interior);
+  const auto kb = md->GetBoundsK(IndexDomain::interior);
+
   // can add comoving magnetic field if desired later
   // we also need the lapse to get the time dependent velocity
   auto &resolved_pkgs = pmesh->resolved_packages;
-  static auto desc =
-      MakePackDescriptor<p::density, p::ye, p::temperature>(resolved_pkgs.get());
+  static auto desc = MakePackDescriptor<p::density, p::ye, p::temperature, p::velocity>(
+      resolved_pkgs.get());
 
   auto v = desc.GetPack(md);
   const int nblocks = v.GetNBlocks();
 
   // needed because our conserved variables are densitized
   auto geom = Geometry::GetCoordinateSystem(md);
-
-  // pull in progenitor properties, bounce criterion
-  auto progen = pmb->packages.Get("progenitor").get(); // actual progenitor package
-  auto post_bounce = progen->MutableParam<bool>("post_bounce");
-  // also getting the eos package (on device) for sie/pressure calc
-  auto eos = pmb->packages.Get("eos")->Param<Microphysics::EOS::EOS>("d.EOS");
 
   Real result;
 
@@ -509,14 +512,12 @@ Real CalculateEjectaMass(MeshData<Real> *md) {
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
         const Real eps = eos.InternalEnergyFromDensityTemperature(
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
-        const Real eps0 = eos.InternalEnergyFromDensityTemperature(
-            v(b, p::density(), k, j, i), 0, lambda);
 
         const Real rho = v(b, p::density(), k, j, i);
 
         // enthalpy and u^t
         // we remove the zero point energy eps0 (bertranhandy & o'connor 2020)
-        const Real h = 1 + (eps - eps0) + robust::ratio(P, rho);
+        const Real h = 1 + eps + robust::ratio(P, rho);
         const Real vcon[3] = {v(b, p::velocity(0), k, j, i),
                               v(b, p::velocity(1), k, j, i),
                               v(b, p::velocity(2), k, j, i)};
@@ -533,37 +534,49 @@ Real CalculateEjectaMass(MeshData<Real> *md) {
         for (int mu = 0; mu < Geometry::NDFULL; ++mu)
           ut += gcov[0][mu] * u[mu];
 
-        // calculated bounded criterion (bernoulli and modified bern.) over full region
-        const bool unbound = (-1. * h * ut) > 1. ? true : false; // bernoulli: -h u_t > 1
+        // calculated bounded criterion (-h u_t > h_min) over full region
+        const bool unbound = (-1. * h * ut) > h_min;
+
         const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i); // sqrt of gamma
+
         // d^3x for integral
         const auto &coords = v.GetCoordinates(b);
-        const Real dx1 = coords.CellWidthFA(X1DIR, k, j, i);
-        const Real dx2 = coords.CellWidthFA(X2DIR, k, j, i);
-        const Real dx3 = coords.CellWidthFA(X3DIR, k, j, i);
+        const Real vol = coords.CellVolume(k, j, i);
 
         if (unbound) {
-          lresult += W * rho * detg * dx1 * dx2 * dx3
+          lresult += W * rho * detg * vol;
         }
       },
       result);
   return result;
 } // ejecta mass
 
-// method from Perego et al. 2015
-// assume that PNS boundary at the isodensity surface where rho ~ 1e11 g/cc
+// method from Perego et al. 2015, Shankar et al. 2026
+// assume that PNS boundary at the isosurface where rho ~ 1e11 g/cc
 Real CalculatePNSRadius(MeshData<Real> *md) {
-
-  // coords/bounds
-  const auto ib = md->GetBoundsI(IndexDomain::interior);
-  const auto jb = md->GetBoundsJ(IndexDomain::interior);
-  const auto kb = md->GetBoundsK(IndexDomain::interior);
 
   // namespaces, etc.
   using parthenon::MakePackDescriptor;
   namespace p = fluid_prim;
   auto *pmb = md->GetParentPointer();
   Mesh *pmesh = md->GetMeshPointer();
+
+  // pull in progenitor properties, bounce + pns criterion
+  auto progen = pmb->packages.Get("progenitor").get(); // actual progenitor package
+  auto post_bounce = progen->Param<bool>("post_bounce");
+  auto pns_rho = progen->Param<Real>("pns_surf_rho");
+  auto pns_tol = progen->Param<Real>("pns_surf_tol");
+  auto pns_rad = progen->MutableParam<Real>("pns_avg_rad");
+
+  // if we haven't bounced, save memory/calculation time
+  if (!post_bounce) {
+    return 0.0;
+  }
+
+  // coords/bounds
+  const auto ib = md->GetBoundsI(IndexDomain::interior);
+  const auto jb = md->GetBoundsJ(IndexDomain::interior);
+  const auto kb = md->GetBoundsK(IndexDomain::interior);
 
   // just the density!
   auto &resolved_pkgs = pmesh->resolved_packages;
@@ -573,23 +586,12 @@ Real CalculatePNSRadius(MeshData<Real> *md) {
   const int nblocks = v.GetNBlocks();
   auto geom = Geometry::GetCoordinateSystem(md);
 
-  // pull in progenitor properties, bounce + pns criterion
-  auto progen = pmb->packages.Get("progenitor").get(); // actual progenitor package
-  auto post_bounce = progen->MutableParam<bool>("post_bounce");
-  auto pns_rho = progen->Param<Real>("pns_surf_density");
-  auto pns_tol = progen->Param<Real>("pns_surf_tol");
-
-  // if we haven't bounced, we don't want to find the PNS radius. save a calculation
-  if (!post_bounce) {
-    return 0.0;
-  }
-
   // probably makes most sense that we include the maximum average radius?
   // min max here, max over mpi reduction in history (e.g. progenitordata.cpp)
   typename Kokkos::MinMax<Real>::value_type minmax;
 
   parthenon::par_reduce(
-      parthenon::LoopPatternMDRange(), "Calculates ejecta mass for progenitor.",
+      parthenon::LoopPatternMDRange(), "Calculates PNS radius (avg.) for progenitor.",
       DevExecSpace(), 0, nblocks - 1, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
       KOKKOS_LAMBDA(const int b, const int k, const int j, const int i,
                     typename Kokkos::MinMax<Real>::value_type &lminmax) {
@@ -612,7 +614,70 @@ Real CalculatePNSRadius(MeshData<Real> *md) {
       Kokkos::MinMax<Real>(minmax));
 
   // shouldn't need an mpi reduction here since the history framework does that...?
-  return (minmax.min_val + minmax.max_val) / 2;
-}
+  // radius is either average or if no new radius found, retain existing value.
+  const Real avg_rad = ((minmax.min_val + minmax.max_val) / 2);
+
+  if (avg_rad > 0.) {
+    progen->UpdateParam<Real>("pns_avg_rad", avg_rad);
+  }
+
+  return progen->Param<Real>("pns_avg_rad");
+} // PNS radius
+
+// TODO: also debug this, seems like mass values are several oom too high??
+Real CalculatePNSMass(MeshData<Real> *md) {
+
+  // namespaces, etc.
+  using parthenon::MakePackDescriptor;
+  namespace p = fluid_prim;
+  namespace c = fluid_cons;
+  auto *pmb = md->GetParentPointer();
+  Mesh *pmesh = md->GetMeshPointer();
+
+  // pull in progenitor properties, bounce + pns criterion
+  auto progen = pmb->packages.Get("progenitor").get(); // actual progenitor package
+  auto post_bounce = progen->Param<bool>("post_bounce");
+  auto pns_rad = progen->Param<Real>("pns_avg_rad");
+
+  // if we haven't bounced, save memory/calculation time
+  if (!post_bounce) {
+    return 0.0;
+  }
+
+  // coords/bounds
+  const auto ib = md->GetBoundsI(IndexDomain::interior);
+  const auto jb = md->GetBoundsJ(IndexDomain::interior);
+  const auto kb = md->GetBoundsK(IndexDomain::interior);
+
+  // just the density!
+  auto &resolved_pkgs = pmesh->resolved_packages;
+  static auto desc = MakePackDescriptor<c::density>(resolved_pkgs.get());
+
+  auto v = desc.GetPack(md);
+  const int nblocks = v.GetNBlocks();
+  auto geom = Geometry::GetCoordinateSystem(md);
+
+  Real result;
+
+  parthenon::par_reduce(
+      parthenon::LoopPatternMDRange(), "Calculates PNS mass for progenitor.",
+      DevExecSpace(), 0, nblocks - 1, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
+      KOKKOS_LAMBDA(const int b, const int k, const int j, const int i, Real &lresult) {
+        // calculate the radius
+        Real X[Geometry::NDFULL];
+        geom.Coords(CellLocation::Cent, b, k, j, i, X);
+        const Real r = std::sqrt(X[1] * X[1] + X[2] * X[2] + X[3] * X[3]);
+
+        const auto &coords = v.GetCoordinates(b);
+        const Real vol = coords.CellVolume(k, j, i);
+
+        if (r < pns_rad) {
+          lresult += v(b, c::density(), k, j, i) * vol;
+        }
+      },
+      result);
+
+  return result;
+} // PNS mass
 
 } // namespace History

@@ -45,9 +45,10 @@ Real ReduceJetMomentumFlux(MeshData<Real> *md);
 Real ReduceMagneticFluxPhi(MeshData<Real> *md);
 void ReduceLocalizationFunction(MeshData<Real> *md);
 Real CalculateMdot(MeshData<Real> *md, Real rc, bool gain);
-Real CalculateExplosionEnergy(MeshData<Real> *md, const bool modified);
+Real CalculateExplosionEnergy(MeshData<Real> *md);
 Real CalculateEjectaMass(MeshData<Real> *md);
 Real CalculatePNSRadius(MeshData<Real> *md);
+Real CalculatePNSMass(MeshData<Real> *md);
 
 template <typename Reducer_t>
 Real ReduceOneVar(MeshData<Real> *md, const std::string &varname, int idx = 0) {
