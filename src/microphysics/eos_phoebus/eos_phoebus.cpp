@@ -216,6 +216,7 @@ std::shared_ptr<StateDescriptor> Initialize(ParameterInput *pin) {
   params.Add("ye_min", ye_min);
   params.Add("ye_max", ye_max);
   params.Add("h_min", h_min);
+  params.Add("energy_shift", e_shift);
 
   return pkg;
 }

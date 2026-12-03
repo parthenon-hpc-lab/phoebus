@@ -396,6 +396,11 @@ Real CalculateExplosionEnergy(MeshData<Real> *md) {
   // lowest possible enthalpy, h -> hmin > 0 instead of h -> 1
   auto h_min = pmb->packages.Get("eos")->Param<Real>("h_min");
 
+  const bool is_monopole_cart =
+      (typeid(PHOEBUS_GEOMETRY) == typeid(Geometry::MonopoleCart));
+  const bool is_monopole_sph =
+      (typeid(PHOEBUS_GEOMETRY) == typeid(Geometry::MonopoleSph));
+
   Real result;
 
   parthenon::par_reduce(
@@ -410,17 +415,19 @@ Real CalculateExplosionEnergy(MeshData<Real> *md) {
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
         const Real eps = eos.InternalEnergyFromDensityTemperature(
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
+        const Real eps0 = eos.InternalEnergyFromDensityTemperature(
+            v(b, p::density(), k, j, i), eos.MinimumTemperature(), lambda);
+        const Real eps_th = eps - eps0;
 
         const Real rho = v(b, p::density(), k, j, i);
 
         // enthalpy and u^t
-        const Real h = 1 + eps + robust::ratio(P, rho);
+        const Real h = 1 + eps_th + robust::ratio(P, rho);
         const Real vcon[3] = {v(b, p::velocity(0), k, j, i),
                               v(b, p::velocity(1), k, j, i),
                               v(b, p::velocity(2), k, j, i)};
         const Real W =
             phoebus::GetLorentzFactor(vcon, geom, CellLocation::Cent, b, k, j, i);
-        const Real alpha = geom.Lapse(CellLocation::Cent, b, k, j, i);
 
         Real u[Geometry::NDFULL];                      // four velocity (contravariant)
         Real gcov[Geometry::NDFULL][Geometry::NDFULL]; // full metric (covariant)
@@ -432,8 +439,8 @@ Real CalculateExplosionEnergy(MeshData<Real> *md) {
         for (int mu = 0; mu < Geometry::NDFULL; ++mu)
           ut += gcov[0][mu] * u[mu];
 
-        // calculated bounded criterion (-h u_t > h_min) over full region
-        const bool unbound = (-1. * h * ut) > h_min;
+        // calculated bounded criterion (-h u_t > 1) over full region
+        const bool unbound = (-1. * h * ut) > 1.;
 
         // d^3x for integral
         const auto &coords = v.GetCoordinates(b);
@@ -442,14 +449,20 @@ Real CalculateExplosionEnergy(MeshData<Real> *md) {
         const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i); // sqrt of gamma
 
         // we also want to make sure radial velocity > 0 (maybe not necessary?)
-        Real X[Geometry::NDFULL];
-        geom.Coords(CellLocation::Cent, b, k, j, i, X);
-        // not super robust to GR cases, likely sufficent for ccsne
-        const Real v_r =
-            X[0] * vcon[0] + X[1] * vcon[1] + X[2] * vcon[2]; // projection to cartesian
+        Real vr = 0.; // todo: make more robust later
 
-        if (unbound && (v_r > 0)) {
-          lresult += ((W - 1.) + (W * eps)) * rho * detg * vol; // Ekin + Eint
+        if (is_monopole_sph) {
+          vr = vcon[0];
+        } else if (is_monopole_cart) {
+          Real X[Geometry::NDFULL];
+          geom.Coords(CellLocation::Cent, b, k, j, i, X);
+          // not super robust to GR cases, maybe sufficent for ccsne
+          vr =
+              X[1] * vcon[0] + X[2] * vcon[1] + X[3] * vcon[2]; // projection to cartesian
+        }
+
+        if (unbound && vr > 0.) {
+          lresult += ((W - 1.) + (W * eps_th)) * rho * detg * vol; // Ekin + Eth
         }
       },
       result);
@@ -511,12 +524,14 @@ Real CalculateEjectaMass(MeshData<Real> *md) {
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
         const Real eps = eos.InternalEnergyFromDensityTemperature(
             v(b, p::density(), k, j, i), v(b, p::temperature(), k, j, i), lambda);
+        const Real eps0 = eos.InternalEnergyFromDensityTemperature(
+            v(b, p::density(), k, j, i), eos.MinimumTemperature(), lambda);
+        const Real eps_th = eps - eps0;
 
         const Real rho = v(b, p::density(), k, j, i);
 
         // enthalpy and u^t
-        // we remove the zero point energy eps0 (bertranhandy & o'connor 2020)
-        const Real h = 1 + eps + robust::ratio(P, rho);
+        const Real h = 1 + eps_th + robust::ratio(P, rho);
         const Real vcon[3] = {v(b, p::velocity(0), k, j, i),
                               v(b, p::velocity(1), k, j, i),
                               v(b, p::velocity(2), k, j, i)};
@@ -533,8 +548,8 @@ Real CalculateEjectaMass(MeshData<Real> *md) {
         for (int mu = 0; mu < Geometry::NDFULL; ++mu)
           ut += gcov[0][mu] * u[mu];
 
-        // calculated bounded criterion (-h u_t > h_min) over full region
-        const bool unbound = (-1. * h * ut) > h_min;
+        // calculated bounded criterion (-h u_t > 1) over full region
+        const bool unbound = (-1. * h * ut) > 1.;
 
         const Real detg = geom.DetGamma(CellLocation::Cent, b, k, j, i); // sqrt of gamma
 
@@ -566,6 +581,11 @@ Real CalculatePNSRadius(MeshData<Real> *md) {
   auto pns_rho = progen->Param<Real>("pns_surf_rho");
   auto pns_tol = progen->Param<Real>("pns_surf_tol");
   auto pns_rad = progen->MutableParam<Real>("pns_avg_rad");
+
+  const bool is_monopole_cart =
+      (typeid(PHOEBUS_GEOMETRY) == typeid(Geometry::MonopoleCart));
+  const bool is_monopole_sph =
+      (typeid(PHOEBUS_GEOMETRY) == typeid(Geometry::MonopoleSph));
 
   // if we haven't bounced, save memory/calculation time
   if (!post_bounce) {
@@ -601,10 +621,16 @@ Real CalculatePNSRadius(MeshData<Real> *md) {
 
         if (is_pns_surf) {
 
-          // calculate the radius
           Real X[Geometry::NDFULL];
           geom.Coords(CellLocation::Cent, b, k, j, i, X);
-          const Real r = std::sqrt(X[1] * X[1] + X[2] * X[2] + X[3] * X[3]);
+          Real r = 0;
+
+          if (is_monopole_sph) {
+            r = std::abs(X[1]);
+          } else if (is_monopole_cart) {
+            // calculate the radius
+            r = std::sqrt(X[1] * X[1] + X[2] * X[2] + X[3] * X[3]);
+          }
 
           lminmax.min_val = r < lminmax.min_val ? r : lminmax.min_val;
           lminmax.max_val = r > lminmax.max_val ? r : lminmax.max_val;
