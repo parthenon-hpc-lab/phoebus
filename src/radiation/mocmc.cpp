@@ -620,9 +620,9 @@ TaskStatus MOCMCFluidSource(T *rc_base, T *rc, const Real dt, const bool update_
             Real sdetgam = geom.DetGamma(CellLocation::Cent, b, k, j, i);
             LocalThreeGeometry g(geom, CellLocation::Cent, b, k, j, i);
             Real Estar = v(b, idx_E(ispec), k, j, i) / sdetgam;
-            Vec cov_Fstar{v(b, idx_F(ispec, 0), k, j, i) / sdetgam,
-                          v(b, idx_F(ispec, 1), k, j, i) / sdetgam,
-                          v(b, idx_F(ispec, 2), k, j, i) / sdetgam};
+            Vec cov_Fstar{v(b, idx_F(0, ispec), k, j, i) / sdetgam,
+                          v(b, idx_F(1, ispec), k, j, i) / sdetgam,
+                          v(b, idx_F(2, ispec), k, j, i) / sdetgam};
             Tens2 con_tilPi;
             SPACELOOP2(ii, jj) {
               con_tilPi(ii, jj) = v(b, iTilPi(ispec, ii, jj), k, j, i);
@@ -708,7 +708,7 @@ TaskStatus MOCMCFluidSource(T *rc_base, T *rc, const Real dt, const bool update_
             // Add source corrections to conserved radiation variables
             v(b, idx_E(ispec), k, j, i) += sdetgam * dE;
             for (int idir = 0; idir < 3; ++idir) {
-              v(b, idx_F(ispec, idir), k, j, i) += sdetgam * cov_dF(idir);
+              v(b, idx_F(idir, ispec), k, j, i) += sdetgam * cov_dF(idir);
             }
 
             // Add source corrections to conserved fluid variables

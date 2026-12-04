@@ -348,8 +348,9 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             const Real W = phoebus::GetLorentzFactor(con_vp, cov_gamma.data);
             Vec con_v{{con_vp[0] / W, con_vp[1] / W, con_vp[2] / W}};
 
-            Real J0[3] = {v(iblock, idx_J(0), k, j, i), 0, 0};
-            PARTHENON_REQUIRE(num_species == 1, "Multiple species not implemented");
+            Real J0[3] = {v(iblock, idx_J(0), k, j, i),
+                          v(iblock, idx_J(1), k, j, i),
+                          v(iblock, idx_J(2), k, j, i)};
 
             const Real dtau = alpha * dt / W; // Elapsed time in fluid frame
 
@@ -385,9 +386,9 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             CLOSURE c(con_v, &g);
 
             Real Estar = v(iblock, idx_E(ispec), k, j, i) / sdetgam;
-            Vec cov_Fstar{v(iblock, idx_F(ispec, 0), k, j, i) / sdetgam,
-                          v(iblock, idx_F(ispec, 1), k, j, i) / sdetgam,
-                          v(iblock, idx_F(ispec, 2), k, j, i) / sdetgam};
+            Vec cov_Fstar{v(iblock, idx_F(0, ispec), k, j, i) / sdetgam,
+                          v(iblock, idx_F(1, ispec), k, j, i) / sdetgam,
+                          v(iblock, idx_F(2, ispec), k, j, i) / sdetgam};
 
             // Treat the Eddington tensor explicitly for now
             Real J = v(iblock, idx_J(ispec), k, j, i);
@@ -442,7 +443,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               // Retry the solver update but without updating internal energy
               Estar = v(iblock, idx_E(ispec), k, j, i) / sdetgam;
               SPACELOOP(ii) {
-                cov_Fstar(ii) = v(iblock, idx_F(ispec, ii), k, j, i) / sdetgam;
+                cov_Fstar(ii) = v(iblock, idx_F(ii, ispec), k, j, i) / sdetgam;
               }
 
               Real JBB = opacities.EnergyDensityFromTemperature(v(iblock, pT, k, j, i),
@@ -462,7 +463,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               Estar = v(iblock, idx_E(ispec), k, j, i) / sdetgam + dE[ispec];
               SPACELOOP(ii) {
                 cov_Fstar(ii) =
-                    v(iblock, idx_F(ispec, ii), k, j, i) / sdetgam + cov_dF[ispec](ii);
+                    v(iblock, idx_F(ii, ispec), k, j, i) / sdetgam + cov_dF[ispec](ii);
               }
               auto c2p_status = c.Con2Prim(Estar, cov_Fstar, con_tilPi, &J, &cov_H);
 
@@ -482,8 +483,6 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               dE[ispec] = 0.;
               SPACELOOP(ii) { cov_dF[ispec](ii) = 0.; }
               success = true;
-            } else {
-              break; // Don't bother with other species if this failed
             }
           } // ispec
         } else if (src_solver == SourceSolver::fourd) {
@@ -505,8 +504,8 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
                         gam1, cov_g, con_gamma.data, beta, alpha, sdetgam, D,
                         &(U_mhd_0[1]), bcons, U_mhd_0[0], ye_cons);
           Real U_rad_0[4] = {
-              v(iblock, idx_E(ispec), k, j, i), v(iblock, idx_F(ispec, 0), k, j, i),
-              v(iblock, idx_F(ispec, 1), k, j, i), v(iblock, idx_F(ispec, 2), k, j, i)};
+              v(iblock, idx_E(ispec), k, j, i), v(iblock, idx_F(0, ispec), k, j, i),
+              v(iblock, idx_F(1, ispec), k, j, i), v(iblock, idx_F(2, ispec), k, j, i)};
 
           // TODO(BRR) instead update con_TilPi each substep?
           // TODO(BRR) update v in closure each substep?
@@ -521,9 +520,9 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             }
           } else {
             Real J = v(iblock, idx_J(ispec), k, j, i);
-            Vec covH{{v(iblock, idx_F(ispec, 0), k, j, i),
-                      v(iblock, idx_F(ispec, 1), k, j, i),
-                      v(iblock, idx_F(ispec, 2), k, j, i)}};
+            Vec covH{{v(iblock, idx_F(0, ispec), k, j, i),
+                      v(iblock, idx_F(1, ispec), k, j, i),
+                      v(iblock, idx_F(2, ispec), k, j, i)}};
             c.GetConTilPiFromPrim(J, covH, &con_tilPi);
           }
           SourceResidual4<CLOSURE> srm(eos, opacities, rho, Ye, bprim, species_d[ispec],
@@ -774,7 +773,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             dE[ispec] = (U_rad_guess[0] - v(iblock, idx_E(ispec), k, j, i)) / sdetgam;
             SPACELOOP(ii) {
               cov_dF[ispec](ii) =
-                  (U_rad_guess[ii + 1] - v(iblock, idx_F(ispec, ii), k, j, i)) / sdetgam;
+                  (U_rad_guess[ii + 1] - v(iblock, idx_F(ii, ispec), k, j, i)) / sdetgam;
             }
           }
 
@@ -792,7 +791,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
           if (success == true) {
             v(iblock, idx_E(ispec), k, j, i) += sdetgam * dE[ispec];
             SPACELOOP(ii) {
-              v(iblock, idx_F(ispec, ii), k, j, i) += sdetgam * cov_dF[ispec](ii);
+              v(iblock, idx_F(ii, ispec), k, j, i) += sdetgam * cov_dF[ispec](ii);
             }
           }
 
@@ -828,7 +827,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               CLOSURE c(con_v, &g, {ClosureCon2PrimStrategy::frail});
 
               // Update pi
-              SPACELOOP(ii) { covF(ii) = v(iblock, idx_F(ispec, ii), k, j, i) / sdetgam; }
+              SPACELOOP(ii) { covF(ii) = v(iblock, idx_F(ii, ispec), k, j, i) / sdetgam; }
               if (idx_tilPi.IsValid()) {
                 SPACELOOP2(ii, jj) {
                   conTilPi(ii, jj) = v(iblock, idx_tilPi(ispec, ii, jj), k, j, i);
@@ -868,7 +867,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             Vec con_v{{con_vp[0] / W, con_vp[1] / W, con_vp[2] / W}};
             CLOSURE c(con_v, &g, {ClosureCon2PrimStrategy::frail});
             // Update pi
-            SPACELOOP(ii) { covF(ii) = v(iblock, idx_F(ispec, ii), k, j, i) / sdetgam; }
+            SPACELOOP(ii) { covF(ii) = v(iblock, idx_F(ii, ispec), k, j, i) / sdetgam; }
             if (idx_tilPi.IsValid()) {
               SPACELOOP2(ii, jj) {
                 conTilPi(ii, jj) = v(iblock, idx_tilPi(ispec, ii, jj), k, j, i);
@@ -961,7 +960,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             }
             c.Prim2Con(J, covH, conTilPi, &E, &covF);
             v(iblock, idx_E(ispec), k, j, i) = E * sdetgam;
-            SPACELOOP(ii) { v(iblock, idx_F(ispec, ii), k, j, i) = covF(ii) * sdetgam; }
+            SPACELOOP(ii) { v(iblock, idx_F(ii, ispec), k, j, i) = covF(ii) * sdetgam; }
           }
         }
       });

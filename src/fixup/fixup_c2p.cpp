@@ -325,7 +325,7 @@ TaskStatus ConservedToPrimitiveFixupImpl(T *rc) {
 
                 Real E = v(b, idx_E(ispec), k, j, i) / sdetgam;
                 Vec cov_F;
-                SPACELOOP(ii) { cov_F(ii) = v(b, idx_F(ispec, ii), k, j, i) / sdetgam; }
+                SPACELOOP(ii) { cov_F(ii) = v(b, idx_F(ii, ispec), k, j, i) / sdetgam; }
                 Tens2 con_tilPi;
                 Real J;
                 Vec cov_H;
@@ -343,7 +343,7 @@ TaskStatus ConservedToPrimitiveFixupImpl(T *rc) {
                 c.Con2Prim(E, cov_F, con_tilPi, &J, &cov_H);
 
                 v(b, idx_J(ispec), k, j, i) = J;
-                SPACELOOP(ii) { v(b, idx_H(ispec, ii), k, j, i) = cov_H(ii) / J; }
+                SPACELOOP(ii) { v(b, idx_H(ii, ispec), k, j, i) = cov_H(ii) / J; }
 
                 // Floors and ceilings will be applied subsequently by ApplyFloors task
               }
