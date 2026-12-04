@@ -203,7 +203,7 @@ TaskStatus SourceFixupImpl(T *rc) {
             for (int ispec = 0; ispec < num_species; ispec++) {
               v(b, idx_J(ispec), k, j, i) = fixup(idx_J(ispec), norm);
               SPACELOOP(ii) {
-                v(b, idx_H(ispec, ii), k, j, i) = fixup(idx_H(ispec, ii), norm);
+                v(b, idx_H(ii, ispec), k, j, i) = fixup(idx_H(ii, ispec), norm);
               }
             }
           } else {
@@ -234,7 +234,7 @@ TaskStatus SourceFixupImpl(T *rc) {
             for (int ispec = 0; ispec < num_species; ispec++) {
               v(b, idx_J(ispec), k, j, i) = 10. * robust::SMALL();
 
-              SPACELOOP(ii) { v(b, idx_H(ispec, ii), k, j, i) = 0.; }
+              SPACELOOP(ii) { v(b, idx_H(ii, ispec), k, j, i) = 0.; }
             }
           }
 
@@ -262,8 +262,8 @@ TaskStatus SourceFixupImpl(T *rc) {
           typename CLOSURE::LocalGeometryType g(geom, CellLocation::Cent, b, k, j, i);
 
           for (int ispec = 0; ispec < num_species; ispec++) {
-            Vec cov_H = {v(b, idx_H(ispec, 0), k, j, i), v(b, idx_H(ispec, 1), k, j, i),
-                         v(b, idx_H(ispec, 2), k, j, i)};
+            Vec cov_H = {v(b, idx_H(0, ispec), k, j, i), v(b, idx_H(1, ispec), k, j, i),
+                         v(b, idx_H(2, ispec), k, j, i)};
             const Real xi =
                 std::sqrt(g.contractCov3Vectors(cov_H, cov_H) -
                           std::pow(g.contractConCov3Vectors(con_v, cov_H), 2));
@@ -303,9 +303,9 @@ TaskStatus SourceFixupImpl(T *rc) {
             Vec cov_F;
             Tens2 con_TilPi = {0};
             Real J = v(b, idx_J(ispec), k, j, i);
-            Vec cov_H = {J * v(b, idx_H(ispec, 0), k, j, i),
-                         J * v(b, idx_H(ispec, 1), k, j, i),
-                         J * v(b, idx_H(ispec, 2), k, j, i)};
+            Vec cov_H = {J * v(b, idx_H(0, ispec), k, j, i),
+                         J * v(b, idx_H(1, ispec), k, j, i),
+                         J * v(b, idx_H(2, ispec), k, j, i)};
             if (iTilPi.IsValid()) {
               SPACELOOP2(ii, jj) {
                 con_TilPi(ii, jj) = v(b, iTilPi(ispec, ii, jj), k, j, i);
@@ -315,7 +315,7 @@ TaskStatus SourceFixupImpl(T *rc) {
             }
             c.Prim2Con(J, cov_H, con_TilPi, &E, &cov_F);
             v(b, idx_E(ispec), k, j, i) = sdetgam * E;
-            SPACELOOP(ii) { v(b, idx_F(ispec, ii), k, j, i) = sdetgam * cov_F(ii); }
+            SPACELOOP(ii) { v(b, idx_F(ii, ispec), k, j, i) = sdetgam * cov_F(ii); }
           }
         }
       });

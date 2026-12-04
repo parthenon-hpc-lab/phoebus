@@ -81,10 +81,10 @@ void ProblemGenerator(MeshBlock *pmb, ParameterInput *pin) {
   Real T0 = 1.;
 
   // Store runtime parameters for output
-  phoebus_params.Add("radiation_advection/J0", J0);
-  phoebus_params.Add("radiation_advection/Hx", Hx);
-  phoebus_params.Add("radiation_advection/Hy", Hy);
-  phoebus_params.Add("radiation_advection/Hz", Hz);
+  // phoebus_params.Add("radiation_advection/J0", J0);
+  // phoebus_params.Add("radiation_advection/Hx", Hx);
+  // phoebus_params.Add("radiation_advection/Hy", Hy);
+  // phoebus_params.Add("radiation_advection/Hz", Hz);
 
   auto rad = pmb->packages.Get("radiation").get();
   auto species = rad->Param<std::vector<Microphysics::RadiationType>>("species");
@@ -109,7 +109,7 @@ void ProblemGenerator(MeshBlock *pmb, ParameterInput *pin) {
             v(prho, k, j, i) * eos.InternalEnergyFromDensityTemperature(
                                    v(prho, k, j, i), v(pT, k, j, i), lambda);
 
-        v(idv(0), k, j, i) = W * vx;
+        v(idv(0), k, j, i) = vx;
         v(idv(1), k, j, i) = 0.0;
         v(idv(2), k, j, i) = 0.0;
 
@@ -130,9 +130,9 @@ void ProblemGenerator(MeshBlock *pmb, ParameterInput *pin) {
                 J0 * std::max(exp(-std::pow((x - 0.5) / width, 2) / 2.0), 1.e-10);
           }
 
-          v(idH(ispec, 0), k, j, i) = Hx;
-          v(idH(ispec, 1), k, j, i) = Hy;
-          v(idH(ispec, 2), k, j, i) = Hz;
+          v(idH(0, ispec), k, j, i) = Hx;
+          v(idH(1, ispec), k, j, i) = Hy;
+          v(idH(2, ispec), k, j, i) = Hz;
         }
       });
 
