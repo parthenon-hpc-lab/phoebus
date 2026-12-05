@@ -486,304 +486,304 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             }
           } // ispec
         } else if (src_solver == SourceSolver::fourd) {
-          // TODO(BRR) generalize to multiple species
-          int ispec = 0;
+          for (int ispec = 0; ispec < num_species; ispec++) {
+            // Rootfind via Newton's method over 4-momentum with some fixups inside the
+            // rootfind.
+            Real P_mhd_guess[4] = {ug, v(iblock, pv(0), k, j, i), v(iblock, pv(1), k, j, i),
+                                  v(iblock, pv(2), k, j, i)};
+            Real U_mhd_0[4];
+            const Real Pg0 = eos.PressureFromDensityInternalEnergy(rho, ug / rho, lambda);
+            const Real gam1 =
+                eos.BulkModulusFromDensityInternalEnergy(rho, ug / rho, lambda) / Pg0;
+            Real D;
+            Real bcons[3];
+            Real ye_cons;
+            prim2con::p2c(rho, &(P_mhd_guess[1]), bprim, P_mhd_guess[0], lambda[0], Pg0,
+                          gam1, cov_g, con_gamma.data, beta, alpha, sdetgam, D,
+                          &(U_mhd_0[1]), bcons, U_mhd_0[0], ye_cons);
+            Real U_rad_0[4] = {
+                v(iblock, idx_E(ispec), k, j, i), v(iblock, idx_F(0, ispec), k, j, i),
+                v(iblock, idx_F(1, ispec), k, j, i), v(iblock, idx_F(2, ispec), k, j, i)};
 
-          // Rootfind via Newton's method over 4-momentum with some fixups inside the
-          // rootfind.
-          Real P_mhd_guess[4] = {ug, v(iblock, pv(0), k, j, i), v(iblock, pv(1), k, j, i),
-                                 v(iblock, pv(2), k, j, i)};
-          Real U_mhd_0[4];
-          const Real Pg0 = eos.PressureFromDensityInternalEnergy(rho, ug / rho, lambda);
-          const Real gam1 =
-              eos.BulkModulusFromDensityInternalEnergy(rho, ug / rho, lambda) / Pg0;
-          Real D;
-          Real bcons[3];
-          Real ye_cons;
-          prim2con::p2c(rho, &(P_mhd_guess[1]), bprim, P_mhd_guess[0], lambda[0], Pg0,
-                        gam1, cov_g, con_gamma.data, beta, alpha, sdetgam, D,
-                        &(U_mhd_0[1]), bcons, U_mhd_0[0], ye_cons);
-          Real U_rad_0[4] = {
-              v(iblock, idx_E(ispec), k, j, i), v(iblock, idx_F(0, ispec), k, j, i),
-              v(iblock, idx_F(1, ispec), k, j, i), v(iblock, idx_F(2, ispec), k, j, i)};
-
-          // TODO(BRR) instead update con_TilPi each substep?
-          // TODO(BRR) update v in closure each substep?
-          Vec con_v{{P_mhd_guess[1], P_mhd_guess[2], P_mhd_guess[3]}};
-          const Real W = phoebus::GetLorentzFactor(con_v.data, cov_gamma.data);
-          SPACELOOP(ii) { con_v(ii) /= W; }
-          CLOSURE c(con_v, &g);
-          Tens2 con_tilPi = {0};
-          if (idx_tilPi.IsValid()) {
-            SPACELOOP2(ii, jj) {
-              con_tilPi(ii, jj) = v(iblock, idx_tilPi(ispec, ii, jj), k, j, i);
-            }
-          } else {
-            Real J = v(iblock, idx_J(ispec), k, j, i);
-            Vec covH{{v(iblock, idx_F(0, ispec), k, j, i),
-                      v(iblock, idx_F(1, ispec), k, j, i),
-                      v(iblock, idx_F(2, ispec), k, j, i)}};
-            c.GetConTilPiFromPrim(J, covH, &con_tilPi);
-          }
-          SourceResidual4<CLOSURE> srm(eos, opacities, rho, Ye, bprim, species_d[ispec],
-                                       con_tilPi, cov_g, con_gamma.data, alpha, beta,
-                                       sdetgam, g, U_mhd_0, U_rad_0, k, j, i);
-
-          // Memory for evaluating Jacobian via finite differences
-          Real P_rad_m[4];
-          Real P_rad_p[4];
-          Real U_mhd_m[4];
-          Real U_mhd_p[4];
-          Real U_rad_m[4];
-          Real U_rad_p[4];
-          Real dS_m[4];
-          Real dS_p[4];
-
-          Real U_mhd_guess[4];
-          Real U_rad_guess[4];
-          Real P_rad_guess[4];
-          Real dS_guess[4];
-
-          // Initialize residuals
-          Real resid[4];
-          srm.CalculateMHDConserved(P_mhd_guess, U_mhd_guess);
-          srm.CalculateRadConserved(U_mhd_guess, U_rad_guess);
-          auto status = srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
-          srm.CalculateSource(P_mhd_guess, P_rad_guess, dS_guess);
-          for (int n = 0; n < 4; n++) {
-            resid[n] = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
-          }
-
-          Real err = 1.e100;
-          int niter = 0;
-          bool bad_guess = false;
-          do {
-            // Numerically calculate Jacobian
-            Real jac[4][4] = {0};
-
-            // Minimum non-zero magnitude from P_mhd_guess
-            Real P_mhd_mag_min = robust::LARGE();
-            for (int m = 0; m < 4; m++) {
-              if (std::fabs(P_mhd_guess[m]) > 0.) {
-                P_mhd_mag_min = std::min<Real>(P_mhd_mag_min, std::fabs(P_mhd_guess[m]));
+            // TODO(BRR) instead update con_TilPi each substep?
+            // TODO(BRR) update v in closure each substep?
+            Vec con_v{{P_mhd_guess[1], P_mhd_guess[2], P_mhd_guess[3]}};
+            const Real W = phoebus::GetLorentzFactor(con_v.data, cov_gamma.data);
+            SPACELOOP(ii) { con_v(ii) /= W; }
+            CLOSURE c(con_v, &g);
+            Tens2 con_tilPi = {0};
+            if (idx_tilPi.IsValid()) {
+              SPACELOOP2(ii, jj) {
+                con_tilPi(ii, jj) = v(iblock, idx_tilPi(ispec, ii, jj), k, j, i);
               }
+            } else {
+              Real J = v(iblock, idx_J(ispec), k, j, i);
+              Vec covH{{v(iblock, idx_F(0, ispec), k, j, i),
+                        v(iblock, idx_F(1, ispec), k, j, i),
+                        v(iblock, idx_F(2, ispec), k, j, i)}};
+              c.GetConTilPiFromPrim(J, covH, &con_tilPi);
+            }
+            SourceResidual4<CLOSURE> srm(eos, opacities, rho, Ye, bprim, species_d[ispec],
+                                        con_tilPi, cov_g, con_gamma.data, alpha, beta,
+                                        sdetgam, g, U_mhd_0, U_rad_0, k, j, i);
+
+            // Memory for evaluating Jacobian via finite differences
+            Real P_rad_m[4];
+            Real P_rad_p[4];
+            Real U_mhd_m[4];
+            Real U_mhd_p[4];
+            Real U_rad_m[4];
+            Real U_rad_p[4];
+            Real dS_m[4];
+            Real dS_p[4];
+
+            Real U_mhd_guess[4];
+            Real U_rad_guess[4];
+            Real P_rad_guess[4];
+            Real dS_guess[4];
+
+            // Initialize residuals
+            Real resid[4];
+            srm.CalculateMHDConserved(P_mhd_guess, U_mhd_guess);
+            srm.CalculateRadConserved(U_mhd_guess, U_rad_guess);
+            auto status = srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
+            srm.CalculateSource(P_mhd_guess, P_rad_guess, dS_guess);
+            for (int n = 0; n < 4; n++) {
+              resid[n] = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
             }
 
-            bool bad_guess_m = false;
-            bool bad_guess_p = false;
-            for (int m = 0; m < 4; m++) {
-              Real P_mhd_m[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                 P_mhd_guess[3]};
-              Real P_mhd_p[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                 P_mhd_guess[3]};
-              const Real fd_step = std::max(src_rootfind_eps * P_mhd_mag_min,
-                                            src_rootfind_eps * std::fabs(P_mhd_guess[m]));
-              P_mhd_m[m] -= fd_step;
-              P_mhd_p[m] += fd_step;
+            Real err = 1.e100;
+            int niter = 0;
+            bool bad_guess = false;
+            do {
+              // Numerically calculate Jacobian
+              Real jac[4][4] = {0};
 
-              srm.CalculateMHDConserved(P_mhd_m, U_mhd_m);
-              srm.CalculateRadConserved(U_mhd_m, U_rad_m);
-              auto status_m = srm.CalculateRadPrimitive(P_mhd_m, U_rad_m, P_rad_m);
-              srm.CalculateSource(P_mhd_m, P_rad_m, dS_m);
-              if (status_m == ClosureStatus::failure) {
-                bad_guess_m = true;
-              }
-
-              srm.CalculateMHDConserved(P_mhd_p, U_mhd_p);
-              srm.CalculateRadConserved(U_mhd_p, U_rad_p);
-              auto status_p = srm.CalculateRadPrimitive(P_mhd_p, U_rad_p, P_rad_p);
-              srm.CalculateSource(P_mhd_p, P_rad_p, dS_p);
-              if (status_p == ClosureStatus::failure) {
-                bad_guess_p = true;
-              }
-
-              for (int n = 0; n < 4; n++) {
-                Real fp = U_mhd_p[n] - U_mhd_0[n] + dt * dS_p[n];
-                Real fm = U_mhd_m[n] - U_mhd_0[n] + dt * dS_m[n];
-                jac[n][m] = (fp - fm) / (P_mhd_p[m] - P_mhd_m[m]);
-              }
-            }
-
-            // Fail or repair if jacobian evaluation was pathological
-            if (bad_guess_m == true && bad_guess_p == true) {
-              // If both + and - finite difference support points are bad, this
-              // interaction fails
-              bad_guess = true;
-              break;
-            } else if (bad_guess_m == true) {
-              // If only - finite difference support point is bad, do one-sided
-              // difference with + support point
+              // Minimum non-zero magnitude from P_mhd_guess
+              Real P_mhd_mag_min = robust::LARGE();
               for (int m = 0; m < 4; m++) {
-                Real P_mhd_p[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                   P_mhd_guess[3]};
-                P_mhd_p[m] += std::max(src_rootfind_eps * P_mhd_mag_min,
-                                       src_rootfind_eps * std::fabs(P_mhd_p[m]));
-                srm.CalculateMHDConserved(P_mhd_p, U_mhd_p);
-                srm.CalculateRadConserved(U_mhd_p, U_rad_p);
-                auto status_p = srm.CalculateRadPrimitive(P_mhd_p, U_rad_p, P_rad_p);
-                srm.CalculateSource(P_mhd_p, P_rad_p, dS_p);
-                PARTHENON_DEBUG_REQUIRE(status_p == ClosureStatus::success,
-                                        "This inversion should have already worked!");
-                for (int n = 0; n < 4; n++) {
-                  Real fp = U_mhd_p[n] - U_mhd_0[n] + dt * dS_p[n];
-                  Real fguess = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
-                  jac[n][m] = (fp - fguess) / (P_mhd_p[m] - P_mhd_guess[m]);
+                if (std::fabs(P_mhd_guess[m]) > 0.) {
+                  P_mhd_mag_min = std::min<Real>(P_mhd_mag_min, std::fabs(P_mhd_guess[m]));
                 }
               }
-            } else if (bad_guess_p == true) {
-              // If only + finite difference support point is bad, do one-sided
-              // difference with - support point
+
+              bool bad_guess_m = false;
+              bool bad_guess_p = false;
               for (int m = 0; m < 4; m++) {
                 Real P_mhd_m[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                   P_mhd_guess[3]};
-                P_mhd_m[m] -= std::max(src_rootfind_eps * P_mhd_mag_min,
-                                       src_rootfind_eps * std::fabs(P_mhd_m[m]));
+                                  P_mhd_guess[3]};
+                Real P_mhd_p[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
+                                  P_mhd_guess[3]};
+                const Real fd_step = std::max(src_rootfind_eps * P_mhd_mag_min,
+                                              src_rootfind_eps * std::fabs(P_mhd_guess[m]));
+                P_mhd_m[m] -= fd_step;
+                P_mhd_p[m] += fd_step;
+
                 srm.CalculateMHDConserved(P_mhd_m, U_mhd_m);
                 srm.CalculateRadConserved(U_mhd_m, U_rad_m);
                 auto status_m = srm.CalculateRadPrimitive(P_mhd_m, U_rad_m, P_rad_m);
                 srm.CalculateSource(P_mhd_m, P_rad_m, dS_m);
-                PARTHENON_DEBUG_REQUIRE(status_m == ClosureStatus::success,
-                                        "This inversion should have already worked!");
+                if (status_m == ClosureStatus::failure) {
+                  bad_guess_m = true;
+                }
+
+                srm.CalculateMHDConserved(P_mhd_p, U_mhd_p);
+                srm.CalculateRadConserved(U_mhd_p, U_rad_p);
+                auto status_p = srm.CalculateRadPrimitive(P_mhd_p, U_rad_p, P_rad_p);
+                srm.CalculateSource(P_mhd_p, P_rad_p, dS_p);
+                if (status_p == ClosureStatus::failure) {
+                  bad_guess_p = true;
+                }
+
                 for (int n = 0; n < 4; n++) {
-                  Real fguess = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
+                  Real fp = U_mhd_p[n] - U_mhd_0[n] + dt * dS_p[n];
                   Real fm = U_mhd_m[n] - U_mhd_0[n] + dt * dS_m[n];
-                  jac[n][m] = (fguess - fm) / (P_mhd_guess[m] - P_mhd_m[m]);
-                }
-              }
-            }
-
-            Real jacinv[4][4];
-            LinearAlgebra::matrixInverse4x4(jac, jacinv);
-
-            if (bad_guess == false) {
-
-              // Save energies before update in case we need to rescale step
-              double ug0 = P_mhd_guess[0];
-              double ur0 = P_rad_guess[0];
-
-              // Update guess
-              for (int m = 0; m < 4; m++) {
-                for (int n = 0; n < 4; n++) {
-                  P_mhd_guess[m] -= jacinv[m][n] * resid[n];
+                  jac[n][m] = (fp - fm) / (P_mhd_p[m] - P_mhd_m[m]);
                 }
               }
 
-              srm.CalculateMHDConserved(P_mhd_guess, U_mhd_guess);
-              srm.CalculateRadConserved(U_mhd_guess, U_rad_guess);
-              status = srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
-              srm.CalculateSource(P_mhd_guess, P_rad_guess, dS_guess);
-              if (status == ClosureStatus::failure) {
+              // Fail or repair if jacobian evaluation was pathological
+              if (bad_guess_m == true && bad_guess_p == true) {
+                // If both + and - finite difference support points are bad, this
+                // interaction fails
                 bad_guess = true;
-              }
-
-              if (bad_guess) {
-                // Try reducing the step size so xi < ximax, ug > 0, J > 0
-                Vec cov_H{P_rad_guess[1] / P_rad_guess[0],
-                          P_rad_guess[2] / P_rad_guess[0],
-                          P_rad_guess[3] / P_rad_guess[0]};
-                Vec con_v{P_mhd_guess[1], P_mhd_guess[2], P_mhd_guess[3]};
-                Real J = P_rad_guess[0];
-                const Real xi =
-                    std::sqrt(g.contractCov3Vectors(cov_H, cov_H) -
-                              std::pow(g.contractConCov3Vectors(con_v, cov_H), 2)) /
-                    J;
-
-                constexpr Real umin = 100. * robust::SMALL();
-                constexpr Real Jmin = 100. * robust::SMALL();
-
-                Real scaling_factor = 0.;
-                if (xi > xi_max) {
-                  scaling_factor = std::max<Real>(scaling_factor, xi_max / xi);
-                }
-                if (P_mhd_guess[0] < umin) {
-                  scaling_factor = std::max<Real>(scaling_factor,
-                                                  (ug0 - umin) / (ug0 - P_mhd_guess[0]));
-                }
-                if (P_rad_guess[0] < Jmin) {
-                  scaling_factor = std::max<Real>(scaling_factor,
-                                                  (ur0 - Jmin) / (ur0 - P_rad_guess[0]));
-                }
-                if (!(scaling_factor > robust::SMALL() && scaling_factor >= 1.)) {
-                  // Nonsensical scaling factor, maybe negative P_rad_guess[0]
-                  printf("bad scaling factor! breaking [%i %i %i]\n", k, j, i);
-                  bad_guess = true;
-                  break;
-                }
-                // Nudge it a bit
-                scaling_factor *= 0.5;
+                break;
+              } else if (bad_guess_m == true) {
+                // If only - finite difference support point is bad, do one-sided
+                // difference with + support point
                 for (int m = 0; m < 4; m++) {
+                  Real P_mhd_p[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
+                                    P_mhd_guess[3]};
+                  P_mhd_p[m] += std::max(src_rootfind_eps * P_mhd_mag_min,
+                                        src_rootfind_eps * std::fabs(P_mhd_p[m]));
+                  srm.CalculateMHDConserved(P_mhd_p, U_mhd_p);
+                  srm.CalculateRadConserved(U_mhd_p, U_rad_p);
+                  auto status_p = srm.CalculateRadPrimitive(P_mhd_p, U_rad_p, P_rad_p);
+                  srm.CalculateSource(P_mhd_p, P_rad_p, dS_p);
+                  PARTHENON_DEBUG_REQUIRE(status_p == ClosureStatus::success,
+                                          "This inversion should have already worked!");
                   for (int n = 0; n < 4; n++) {
-                    P_mhd_guess[m] += (1. - scaling_factor) * jacinv[m][n] * resid[n];
+                    Real fp = U_mhd_p[n] - U_mhd_0[n] + dt * dS_p[n];
+                    Real fguess = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
+                    jac[n][m] = (fp - fguess) / (P_mhd_p[m] - P_mhd_guess[m]);
                   }
                 }
+              } else if (bad_guess_p == true) {
+                // If only + finite difference support point is bad, do one-sided
+                // difference with - support point
+                for (int m = 0; m < 4; m++) {
+                  Real P_mhd_m[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
+                                    P_mhd_guess[3]};
+                  P_mhd_m[m] -= std::max(src_rootfind_eps * P_mhd_mag_min,
+                                        src_rootfind_eps * std::fabs(P_mhd_m[m]));
+                  srm.CalculateMHDConserved(P_mhd_m, U_mhd_m);
+                  srm.CalculateRadConserved(U_mhd_m, U_rad_m);
+                  auto status_m = srm.CalculateRadPrimitive(P_mhd_m, U_rad_m, P_rad_m);
+                  srm.CalculateSource(P_mhd_m, P_rad_m, dS_m);
+                  PARTHENON_DEBUG_REQUIRE(status_m == ClosureStatus::success,
+                                          "This inversion should have already worked!");
+                  for (int n = 0; n < 4; n++) {
+                    Real fguess = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
+                    Real fm = U_mhd_m[n] - U_mhd_0[n] + dt * dS_m[n];
+                    jac[n][m] = (fguess - fm) / (P_mhd_guess[m] - P_mhd_m[m]);
+                  }
+                }
+              }
+
+              Real jacinv[4][4];
+              LinearAlgebra::matrixInverse4x4(jac, jacinv);
+
+              if (bad_guess == false) {
+
+                // Save energies before update in case we need to rescale step
+                double ug0 = P_mhd_guess[0];
+                double ur0 = P_rad_guess[0];
+
+                // Update guess
+                for (int m = 0; m < 4; m++) {
+                  for (int n = 0; n < 4; n++) {
+                    P_mhd_guess[m] -= jacinv[m][n] * resid[n];
+                  }
+                }
+
                 srm.CalculateMHDConserved(P_mhd_guess, U_mhd_guess);
                 srm.CalculateRadConserved(U_mhd_guess, U_rad_guess);
                 status = srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
                 srm.CalculateSource(P_mhd_guess, P_rad_guess, dS_guess);
-                if (status == ClosureStatus::success) {
-                  bad_guess = false;
+                if (status == ClosureStatus::failure) {
+                  bad_guess = true;
+                }
+
+                if (bad_guess) {
+                  // Try reducing the step size so xi < ximax, ug > 0, J > 0
+                  Vec cov_H{P_rad_guess[1] / P_rad_guess[0],
+                            P_rad_guess[2] / P_rad_guess[0],
+                            P_rad_guess[3] / P_rad_guess[0]};
+                  Vec con_v{P_mhd_guess[1], P_mhd_guess[2], P_mhd_guess[3]};
+                  Real J = P_rad_guess[0];
+                  const Real xi =
+                      std::sqrt(g.contractCov3Vectors(cov_H, cov_H) -
+                                std::pow(g.contractConCov3Vectors(con_v, cov_H), 2)) /
+                      J;
+
+                  constexpr Real umin = 100. * robust::SMALL();
+                  constexpr Real Jmin = 100. * robust::SMALL();
+
+                  Real scaling_factor = 0.;
+                  if (xi > xi_max) {
+                    scaling_factor = std::max<Real>(scaling_factor, xi_max / xi);
+                  }
+                  if (P_mhd_guess[0] < umin) {
+                    scaling_factor = std::max<Real>(scaling_factor,
+                                                    (ug0 - umin) / (ug0 - P_mhd_guess[0]));
+                  }
+                  if (P_rad_guess[0] < Jmin) {
+                    scaling_factor = std::max<Real>(scaling_factor,
+                                                    (ur0 - Jmin) / (ur0 - P_rad_guess[0]));
+                  }
+                  if (!(scaling_factor > robust::SMALL() && scaling_factor >= 1.)) {
+                    // Nonsensical scaling factor, maybe negative P_rad_guess[0]
+                    printf("bad scaling factor! breaking [%i %i %i]\n", k, j, i);
+                    bad_guess = true;
+                    break;
+                  }
+                  // Nudge it a bit
+                  scaling_factor *= 0.5;
+                  for (int m = 0; m < 4; m++) {
+                    for (int n = 0; n < 4; n++) {
+                      P_mhd_guess[m] += (1. - scaling_factor) * jacinv[m][n] * resid[n];
+                    }
+                  }
+                  srm.CalculateMHDConserved(P_mhd_guess, U_mhd_guess);
+                  srm.CalculateRadConserved(U_mhd_guess, U_rad_guess);
+                  status = srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
+                  srm.CalculateSource(P_mhd_guess, P_rad_guess, dS_guess);
+                  if (status == ClosureStatus::success) {
+                    bad_guess = false;
+                  }
                 }
               }
-            }
 
-            // If guess was invalid, break and mark this zone as a failure
-            if (bad_guess) {
-              break;
-            }
-
-            // Update residuals
-            for (int n = 0; n < 4; n++) {
-              resid[n] = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
-              if (std::isnan(resid[n])) {
-                bad_guess = true;
+              // If guess was invalid, break and mark this zone as a failure
+              if (bad_guess) {
                 break;
               }
-            }
-            if (bad_guess == true) {
-              break;
-            }
 
-            // Calculate error
-            err = robust::SMALL();
-            Real max_divisor = robust::SMALL();
-            for (int n = 0; n < 4; n++) {
-              max_divisor = std::max<Real>(max_divisor, std::fabs(U_mhd_guess[n]) +
-                                                            std::fabs(U_mhd_0[n]) +
-                                                            std::fabs(dt * dS_guess[n]));
-            }
-            for (int n = 0; n < 4; n++) {
-              Real suberr = std::fabs(resid[n]) / max_divisor;
-              if (suberr > err) {
-                err = suberr;
+              // Update residuals
+              for (int n = 0; n < 4; n++) {
+                resid[n] = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
+                if (std::isnan(resid[n])) {
+                  bad_guess = true;
+                  break;
+                }
+              }
+              if (bad_guess == true) {
+                break;
+              }
+
+              // Calculate error
+              err = robust::SMALL();
+              Real max_divisor = robust::SMALL();
+              for (int n = 0; n < 4; n++) {
+                max_divisor = std::max<Real>(max_divisor, std::fabs(U_mhd_guess[n]) +
+                                                              std::fabs(U_mhd_0[n]) +
+                                                              std::fabs(dt * dS_guess[n]));
+              }
+              for (int n = 0; n < 4; n++) {
+                Real suberr = std::fabs(resid[n]) / max_divisor;
+                if (suberr > err) {
+                  err = suberr;
+                }
+              }
+
+              niter++;
+              if (niter == src_rootfind_maxiter) {
+                break;
+              }
+            } while (err > src_rootfind_tol);
+
+            if (niter == src_rootfind_maxiter || err > src_rootfind_tol ||
+                std::isnan(U_rad_guess[0]) || std::isnan(U_rad_guess[1]) ||
+                std::isnan(U_rad_guess[2]) || std::isnan(U_rad_guess[3]) || bad_guess) {
+              success = false;
+            } else {
+              success = true;
+              dE[ispec] = (U_rad_guess[0] - v(iblock, idx_E(ispec), k, j, i)) / sdetgam;
+              SPACELOOP(ii) {
+                cov_dF[ispec](ii) =
+                    (U_rad_guess[ii + 1] - v(iblock, idx_F(ii, ispec), k, j, i)) / sdetgam;
               }
             }
 
-            niter++;
-            if (niter == src_rootfind_maxiter) {
-              break;
-            }
-          } while (err > src_rootfind_tol);
-
-          if (niter == src_rootfind_maxiter || err > src_rootfind_tol ||
-              std::isnan(U_rad_guess[0]) || std::isnan(U_rad_guess[1]) ||
-              std::isnan(U_rad_guess[2]) || std::isnan(U_rad_guess[3]) || bad_guess) {
-            success = false;
-          } else {
-            success = true;
-            dE[ispec] = (U_rad_guess[0] - v(iblock, idx_E(ispec), k, j, i)) / sdetgam;
-            SPACELOOP(ii) {
-              cov_dF[ispec](ii) =
-                  (U_rad_guess[ii + 1] - v(iblock, idx_F(ii, ispec), k, j, i)) / sdetgam;
-            }
-          }
-
-          if (success == false) {
-            // Optionally fall back to oned solver if fourd encounters an issue
-            if (src_use_oned_backup) {
-              goto oned_solver_begin;
+            if (success == false) {
+              // Optionally fall back to oned solver if fourd encounters an issue
+              if (src_use_oned_backup) {
+                goto oned_solver_begin;
+              }
             }
           }
         } // SourceSolver
+
 
         // TODO(BRR) Check this logic for multiple species
         for (int ispec = 0; ispec < num_species; ispec++) {
