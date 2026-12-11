@@ -389,7 +389,7 @@ TaskStatus ConvertBoundaryConditions(std::shared_ptr<MeshBlockData<Real>> &rc) {
             for (int ispec = 0; ispec < num_species; ispec++) {
               Real Hcon[3] = {0};
               SPACELOOP2(ii, jj) {
-                Hcon[ii] += gammacon[ii][jj] * q(idx_H(ispec, jj), k, j, i);
+                Hcon[ii] += gammacon[ii][jj] * q(idx_H(jj, ispec), k, j, i);
               }
               if (Hcon[0] < 0.) {
                 Hcon[0] = 0.;
@@ -403,9 +403,9 @@ TaskStatus ConvertBoundaryConditions(std::shared_ptr<MeshBlockData<Real>> &rc) {
                 }
 
                 SPACELOOP(ii) {
-                  q(idx_H(ispec, ii), k, j, i) = 0.;
+                  q(idx_H(ii, ispec), k, j, i) = 0.;
                   SPACELOOP(jj) {
-                    q(idx_H(ispec, ii), k, j, i) += gammacov[ii][jj] * Hcon[jj];
+                    q(idx_H(ii, ispec), k, j, i) += gammacov[ii][jj] * Hcon[jj];
                   }
                 }
               }

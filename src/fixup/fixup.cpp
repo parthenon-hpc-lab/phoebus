@@ -584,7 +584,7 @@ TaskStatus ApplyFloorsImpl(T *rc, IndexDomain domain = IndexDomain::entire) {
 
             for (int ispec = 0; ispec < num_species; ++ispec) {
               E = v(b, idx_E(ispec), k, j, i) / sdetgam;
-              SPACELOOP(ii) { cov_F(ii) = v(b, idx_F(ispec, ii), k, j, i) / sdetgam; }
+              SPACELOOP(ii) { cov_F(ii) = v(b, idx_F(ii, ispec), k, j, i) / sdetgam; }
 
               // We need the real conTilPi
               if (iTilPi.IsValid()) {
@@ -600,7 +600,7 @@ TaskStatus ApplyFloorsImpl(T *rc, IndexDomain domain = IndexDomain::entire) {
 
               c.Con2Prim(E, cov_F, con_TilPi, &J, &cov_H);
               v(b, idx_J(ispec), k, j, i) = J;
-              SPACELOOP(ii) { v(b, idx_H(ispec, ii), k, j, i) = cov_H(ii) / J; }
+              SPACELOOP(ii) { v(b, idx_H(ii, ispec), k, j, i) = cov_H(ii) / J; }
             }
           }
 
@@ -626,10 +626,10 @@ TaskStatus ApplyFloorsImpl(T *rc, IndexDomain domain = IndexDomain::entire) {
                 c_iso.Prim2Con(J, cov_H, con_tilPi_iso, &E, &cov_F);
 
                 E += v(b, idx_E(ispec), k, j, i) / sdetgam;
-                SPACELOOP(ii) { cov_F(ii) += v(b, idx_F(ispec, ii), k, j, i) / sdetgam; }
+                SPACELOOP(ii) { cov_F(ii) += v(b, idx_F(ii, ispec), k, j, i) / sdetgam; }
 
                 v(b, idx_E(ispec), k, j, i) = E * sdetgam;
-                SPACELOOP(ii) { v(b, idx_F(ispec, ii), k, j, i) = cov_F(ii) * sdetgam; }
+                SPACELOOP(ii) { v(b, idx_F(ii, ispec), k, j, i) = cov_F(ii) * sdetgam; }
 
                 // We need the real conTilPi
                 if (iTilPi.IsValid()) {
@@ -646,12 +646,12 @@ TaskStatus ApplyFloorsImpl(T *rc, IndexDomain domain = IndexDomain::entire) {
                 c.Con2Prim(E, cov_F, con_TilPi, &J, &cov_H);
 
                 v(b, idx_J(ispec), k, j, i) = J;
-                SPACELOOP(ii) { v(b, idx_H(ispec, ii), k, j, i) = cov_H(ii) / J; }
+                SPACELOOP(ii) { v(b, idx_H(ii, ispec), k, j, i) = cov_H(ii) / J; }
               } else {
                 v(b, idx_J(ispec), k, j, i) += dJ;
 
                 J = v(b, idx_J(ispec), k, j, i);
-                SPACELOOP(ii) { cov_H(ii) = v(b, idx_H(ispec, ii), k, j, i) * J; }
+                SPACELOOP(ii) { cov_H(ii) = v(b, idx_H(ii, ispec), k, j, i) * J; }
 
                 // We need the real conTilPi
                 if (iTilPi.IsValid()) {
@@ -669,12 +669,12 @@ TaskStatus ApplyFloorsImpl(T *rc, IndexDomain domain = IndexDomain::entire) {
 
                 c.Prim2Con(J, cov_H, con_TilPi, &E, &cov_F);
                 v(b, idx_E(ispec), k, j, i) = E * sdetgam;
-                SPACELOOP(ii) { v(b, idx_F(ispec, ii), k, j, i) = cov_F(ii) * sdetgam; }
+                SPACELOOP(ii) { v(b, idx_F(ii, ispec), k, j, i) = cov_F(ii) * sdetgam; }
               }
             }
 
-            Vec cov_H{v(b, idx_H(ispec, 0), k, j, i), v(b, idx_H(ispec, 1), k, j, i),
-                      v(b, idx_H(ispec, 2), k, j, i)};
+            Vec cov_H{v(b, idx_H(0, ispec), k, j, i), v(b, idx_H(1, ispec), k, j, i),
+                      v(b, idx_H(2, ispec), k, j, i)};
             const Real xi =
                 std::sqrt(g.contractCov3Vectors(cov_H, cov_H) -
                           std::pow(g.contractConCov3Vectors(con_v, cov_H), 2));
@@ -683,8 +683,8 @@ TaskStatus ApplyFloorsImpl(T *rc, IndexDomain domain = IndexDomain::entire) {
 
               J = v(b, idx_J(ispec), k, j, i);
               SPACELOOP(ii) {
-                cov_H(ii) = (xi_max / xi) * v(b, idx_H(ispec, ii), k, j, i) * J;
-                v(b, idx_H(ispec, ii), k, j, i) = cov_H(ii) / J;
+                cov_H(ii) = (xi_max / xi) * v(b, idx_H(ii, ispec), k, j, i) * J;
+                v(b, idx_H(ii, ispec), k, j, i) = cov_H(ii) / J;
               }
 
               // We need the real conTilPi
@@ -701,7 +701,7 @@ TaskStatus ApplyFloorsImpl(T *rc, IndexDomain domain = IndexDomain::entire) {
               PARTHENON_DEBUG_REQUIRE(!std::isnan(cov_H(2)), "bad");
               c.Prim2Con(J, cov_H, con_TilPi, &E, &cov_F);
               v(b, idx_E(ispec), k, j, i) = E * sdetgam;
-              SPACELOOP(ii) { v(b, idx_F(ispec, ii), k, j, i) = cov_F(ii) * sdetgam; }
+              SPACELOOP(ii) { v(b, idx_F(ii, ispec), k, j, i) = cov_F(ii) * sdetgam; }
             }
           }
         }
@@ -901,8 +901,8 @@ TaskStatus FixFluxes(MeshBlockData<Real> *rc) {
             if (idx_E.IsValid()) {
               for (int ispec = 0; ispec < num_species; ispec++) {
                 v.flux(X2DIR, idx_E(ispec), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 0), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 2), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(0, ispec), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(2, ispec), k, j, i) = 0.0;
               }
             }
           });
@@ -931,8 +931,8 @@ TaskStatus FixFluxes(MeshBlockData<Real> *rc) {
             if (moments_active) {
               for (int ispec = 0; ispec < num_species; ispec++) {
                 v.flux(X2DIR, idx_E(ispec), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 0), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 2), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(0, ispec), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(2, ispec), k, j, i) = 0.0;
               }
             }
           });
@@ -984,8 +984,8 @@ TaskStatus FixFluxes(MeshBlockData<Real> *rc) {
             if (idx_E.IsValid()) {
               for (int ispec = 0; ispec < num_species; ispec++) {
                 v.flux(X2DIR, idx_E(ispec), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 0), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 2), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(0, ispec), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(2, ispec), k, j, i) = 0.0;
               }
             }
           });
@@ -1014,8 +1014,8 @@ TaskStatus FixFluxes(MeshBlockData<Real> *rc) {
             if (idx_E.IsValid()) {
               for (int ispec = 0; ispec < num_species; ispec++) {
                 v.flux(X2DIR, idx_E(ispec), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 0), k, j, i) = 0.0;
-                v.flux(X2DIR, idx_F(ispec, 2), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(0, ispec), k, j, i) = 0.0;
+                v.flux(X2DIR, idx_F(2, ispec), k, j, i) = 0.0;
               }
             }
           });

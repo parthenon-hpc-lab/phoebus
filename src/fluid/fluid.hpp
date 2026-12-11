@@ -115,9 +115,9 @@ TaskStatus CopyFluxDivergence(T *rc) {
         for (int ispec = 0; ispec < num_species; ispec++) {
           if (idx_E.IsValid()) {
             diag(b, idx_r_divf(ispec, 0), k, j, i) = divf(b, idx_E(ispec), k, j, i);
-            diag(b, idx_r_divf(ispec, 1), k, j, i) = divf(b, idx_F(ispec, 0), k, j, i);
-            diag(b, idx_r_divf(ispec, 2), k, j, i) = divf(b, idx_F(ispec, 1), k, j, i);
-            diag(b, idx_r_divf(ispec, 3), k, j, i) = divf(b, idx_F(ispec, 2), k, j, i);
+            diag(b, idx_r_divf(ispec, 1), k, j, i) = divf(b, idx_F(0, ispec), k, j, i);
+            diag(b, idx_r_divf(ispec, 2), k, j, i) = divf(b, idx_F(1, ispec), k, j, i);
+            diag(b, idx_r_divf(ispec, 3), k, j, i) = divf(b, idx_F(2, ispec), k, j, i);
           }
         }
       });

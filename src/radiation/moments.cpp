@@ -726,14 +726,14 @@ TaskStatus CalculateFluxesImpl(T *rc) {
               0.5 * sdetgam * (conFl(idir) + conFr(idir) + sigspeed * (El - Er));
 
           SPACELOOP(ii) {
-            v_fl.flux(idir_in, idx_Ff(ispec, ii), k, j, i) =
+            v_fl.flux(idir_in, idx_Ff(ii, ispec), k, j, i) =
                 0.5 * sdetgam *
                 (Pl(idir, ii) + Pr(idir, ii) + sigspeed * (covFl(ii) - covFr(ii)));
           }
 
           if (sdetgam < robust::SMALL()) {
             v_fl.flux(idir_in, idx_Ef(ispec), k, j, i) = 0.0;
-            SPACELOOP(ii) v_fl.flux(idir_in, idx_Ff(ispec, ii), k, j, i) = 0.0;
+            SPACELOOP(ii) v_fl.flux(idir_in, idx_Ff(ii, ispec), k, j, i) = 0.0;
           }
         }
       });
@@ -838,12 +838,12 @@ TaskStatus CalculateGeometricSourceImpl(T *rc, T *rc_src) {
         for (int ispec = 0; ispec < nspec; ++ispec) {
           Real E = v(iblock, idx_E(ispec), k, j, i) / sdetgam;
           Real J = v(iblock, idx_J(ispec), k, j, i);
-          Vec covF{{v(iblock, idx_F(ispec, 0), k, j, i) / sdetgam,
-                    v(iblock, idx_F(ispec, 1), k, j, i) / sdetgam,
-                    v(iblock, idx_F(ispec, 2), k, j, i) / sdetgam}};
-          Vec covH{{J * v(iblock, idx_H(ispec, 0), k, j, i),
-                    J * v(iblock, idx_H(ispec, 1), k, j, i),
-                    J * v(iblock, idx_H(ispec, 2), k, j, i)}};
+          Vec covF{{v(iblock, idx_F(0, ispec), k, j, i) / sdetgam,
+                    v(iblock, idx_F(1, ispec), k, j, i) / sdetgam,
+                    v(iblock, idx_F(2, ispec), k, j, i) / sdetgam}};
+          Vec covH{{J * v(iblock, idx_H(0, ispec), k, j, i),
+                    J * v(iblock, idx_H(1, ispec), k, j, i),
+                    J * v(iblock, idx_H(2, ispec), k, j, i)}};
           Tens2 conTilPi;
           if (iTilPi.IsValid()) {
             SPACELOOP2(ii, jj) {
@@ -883,18 +883,18 @@ TaskStatus CalculateGeometricSourceImpl(T *rc, T *rc_src) {
             SPACETIMELOOP2(m, n) {
               src_mom += con_T[m][n] * (dg[n][l + 1][m] - Gamma[l + 1][n][m]);
             }
-            v_src(iblock, idx_F_src(ispec, l), k, j, i) = alp * sdetgam * src_mom;
+            v_src(iblock, idx_F_src(l, ispec), k, j, i) = alp * sdetgam * src_mom;
           }
 
 #if SET_FLUX_SRC_DIAGS
           v(iblock, idx_diag(ispec, 0), k, j, i) =
               v_src(iblock, idx_E_src(ispec), k, j, i);
           v(iblock, idx_diag(ispec, 1), k, j, i) =
-              v_src(iblock, idx_F_src(ispec, 0), k, j, i);
+              v_src(iblock, idx_F_src(0, ispec), k, j, i);
           v(iblock, idx_diag(ispec, 2), k, j, i) =
-              v_src(iblock, idx_F_src(ispec, 1), k, j, i);
+              v_src(iblock, idx_F_src(1, ispec), k, j, i);
           v(iblock, idx_diag(ispec, 3), k, j, i) =
-              v_src(iblock, idx_F_src(ispec, 2), k, j, i);
+              v_src(iblock, idx_F_src(2, ispec), k, j, i);
 #endif
         }
       });
