@@ -348,8 +348,7 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             const Real W = phoebus::GetLorentzFactor(con_vp, cov_gamma.data);
             Vec con_v{{con_vp[0] / W, con_vp[1] / W, con_vp[2] / W}};
 
-            Real J0[3] = {v(iblock, idx_J(0), k, j, i),
-                          v(iblock, idx_J(1), k, j, i),
+            Real J0[3] = {v(iblock, idx_J(0), k, j, i), v(iblock, idx_J(1), k, j, i),
                           v(iblock, idx_J(2), k, j, i)};
 
             const Real dtau = alpha * dt / W; // Elapsed time in fluid frame
@@ -489,8 +488,8 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
           for (int ispec = 0; ispec < num_species; ispec++) {
             // Rootfind via Newton's method over 4-momentum with some fixups inside the
             // rootfind.
-            Real P_mhd_guess[4] = {ug, v(iblock, pv(0), k, j, i), v(iblock, pv(1), k, j, i),
-                                  v(iblock, pv(2), k, j, i)};
+            Real P_mhd_guess[4] = {ug, v(iblock, pv(0), k, j, i),
+                                   v(iblock, pv(1), k, j, i), v(iblock, pv(2), k, j, i)};
             Real U_mhd_0[4];
             const Real Pg0 = eos.PressureFromDensityInternalEnergy(rho, ug / rho, lambda);
             const Real gam1 =
@@ -524,8 +523,8 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               c.GetConTilPiFromPrim(J, covH, &con_tilPi);
             }
             SourceResidual4<CLOSURE> srm(eos, opacities, rho, Ye, bprim, species_d[ispec],
-                                        con_tilPi, cov_g, con_gamma.data, alpha, beta,
-                                        sdetgam, g, U_mhd_0, U_rad_0, k, j, i);
+                                         con_tilPi, cov_g, con_gamma.data, alpha, beta,
+                                         sdetgam, g, U_mhd_0, U_rad_0, k, j, i);
 
             // Memory for evaluating Jacobian via finite differences
             Real P_rad_m[4];
@@ -546,7 +545,8 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             Real resid[4];
             srm.CalculateMHDConserved(P_mhd_guess, U_mhd_guess);
             srm.CalculateRadConserved(U_mhd_guess, U_rad_guess);
-            auto status = srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
+            auto status =
+                srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
             srm.CalculateSource(P_mhd_guess, P_rad_guess, dS_guess);
             for (int n = 0; n < 4; n++) {
               resid[n] = U_mhd_guess[n] - U_mhd_0[n] + dt * dS_guess[n];
@@ -563,7 +563,8 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               Real P_mhd_mag_min = robust::LARGE();
               for (int m = 0; m < 4; m++) {
                 if (std::fabs(P_mhd_guess[m]) > 0.) {
-                  P_mhd_mag_min = std::min<Real>(P_mhd_mag_min, std::fabs(P_mhd_guess[m]));
+                  P_mhd_mag_min =
+                      std::min<Real>(P_mhd_mag_min, std::fabs(P_mhd_guess[m]));
                 }
               }
 
@@ -571,11 +572,12 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               bool bad_guess_p = false;
               for (int m = 0; m < 4; m++) {
                 Real P_mhd_m[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                  P_mhd_guess[3]};
+                                   P_mhd_guess[3]};
                 Real P_mhd_p[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                  P_mhd_guess[3]};
-                const Real fd_step = std::max(src_rootfind_eps * P_mhd_mag_min,
-                                              src_rootfind_eps * std::fabs(P_mhd_guess[m]));
+                                   P_mhd_guess[3]};
+                const Real fd_step =
+                    std::max(src_rootfind_eps * P_mhd_mag_min,
+                             src_rootfind_eps * std::fabs(P_mhd_guess[m]));
                 P_mhd_m[m] -= fd_step;
                 P_mhd_p[m] += fd_step;
 
@@ -613,9 +615,9 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
                 // difference with + support point
                 for (int m = 0; m < 4; m++) {
                   Real P_mhd_p[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                    P_mhd_guess[3]};
+                                     P_mhd_guess[3]};
                   P_mhd_p[m] += std::max(src_rootfind_eps * P_mhd_mag_min,
-                                        src_rootfind_eps * std::fabs(P_mhd_p[m]));
+                                         src_rootfind_eps * std::fabs(P_mhd_p[m]));
                   srm.CalculateMHDConserved(P_mhd_p, U_mhd_p);
                   srm.CalculateRadConserved(U_mhd_p, U_rad_p);
                   auto status_p = srm.CalculateRadPrimitive(P_mhd_p, U_rad_p, P_rad_p);
@@ -633,9 +635,9 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
                 // difference with - support point
                 for (int m = 0; m < 4; m++) {
                   Real P_mhd_m[4] = {P_mhd_guess[0], P_mhd_guess[1], P_mhd_guess[2],
-                                    P_mhd_guess[3]};
+                                     P_mhd_guess[3]};
                   P_mhd_m[m] -= std::max(src_rootfind_eps * P_mhd_mag_min,
-                                        src_rootfind_eps * std::fabs(P_mhd_m[m]));
+                                         src_rootfind_eps * std::fabs(P_mhd_m[m]));
                   srm.CalculateMHDConserved(P_mhd_m, U_mhd_m);
                   srm.CalculateRadConserved(U_mhd_m, U_rad_m);
                   auto status_m = srm.CalculateRadPrimitive(P_mhd_m, U_rad_m, P_rad_m);
@@ -694,12 +696,12 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
                     scaling_factor = std::max<Real>(scaling_factor, xi_max / xi);
                   }
                   if (P_mhd_guess[0] < umin) {
-                    scaling_factor = std::max<Real>(scaling_factor,
-                                                    (ug0 - umin) / (ug0 - P_mhd_guess[0]));
+                    scaling_factor = std::max<Real>(
+                        scaling_factor, (ug0 - umin) / (ug0 - P_mhd_guess[0]));
                   }
                   if (P_rad_guess[0] < Jmin) {
-                    scaling_factor = std::max<Real>(scaling_factor,
-                                                    (ur0 - Jmin) / (ur0 - P_rad_guess[0]));
+                    scaling_factor = std::max<Real>(
+                        scaling_factor, (ur0 - Jmin) / (ur0 - P_rad_guess[0]));
                   }
                   if (!(scaling_factor > robust::SMALL() && scaling_factor >= 1.)) {
                     // Nonsensical scaling factor, maybe negative P_rad_guess[0]
@@ -716,7 +718,8 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
                   }
                   srm.CalculateMHDConserved(P_mhd_guess, U_mhd_guess);
                   srm.CalculateRadConserved(U_mhd_guess, U_rad_guess);
-                  status = srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
+                  status =
+                      srm.CalculateRadPrimitive(P_mhd_guess, U_rad_guess, P_rad_guess);
                   srm.CalculateSource(P_mhd_guess, P_rad_guess, dS_guess);
                   if (status == ClosureStatus::success) {
                     bad_guess = false;
@@ -745,9 +748,9 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               err = robust::SMALL();
               Real max_divisor = robust::SMALL();
               for (int n = 0; n < 4; n++) {
-                max_divisor = std::max<Real>(max_divisor, std::fabs(U_mhd_guess[n]) +
-                                                              std::fabs(U_mhd_0[n]) +
-                                                              std::fabs(dt * dS_guess[n]));
+                max_divisor = std::max<Real>(
+                    max_divisor, std::fabs(U_mhd_guess[n]) + std::fabs(U_mhd_0[n]) +
+                                     std::fabs(dt * dS_guess[n]));
               }
               for (int n = 0; n < 4; n++) {
                 Real suberr = std::fabs(resid[n]) / max_divisor;
@@ -771,7 +774,8 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
               dE[ispec] = (U_rad_guess[0] - v(iblock, idx_E(ispec), k, j, i)) / sdetgam;
               SPACELOOP(ii) {
                 cov_dF[ispec](ii) =
-                    (U_rad_guess[ii + 1] - v(iblock, idx_F(ii, ispec), k, j, i)) / sdetgam;
+                    (U_rad_guess[ii + 1] - v(iblock, idx_F(ii, ispec), k, j, i)) /
+                    sdetgam;
               }
             }
 
@@ -783,7 +787,6 @@ TaskStatus MomentFluidSourceImpl(T *rc, Real dt, bool update_fluid) {
             }
           }
         } // SourceSolver
-
 
         // TODO(BRR) Check this logic for multiple species
         for (int ispec = 0; ispec < num_species; ispec++) {
