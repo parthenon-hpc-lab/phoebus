@@ -154,7 +154,8 @@ class Residual {
   Real compute_upper_bound() {
     auto func = [=](const Real x) { return aux_func(x); };
     root_find::RootFind root;
-    return root.itp(func, 1.e-16, 1.0 / sqrt(h0sq_), 1.e-3, -1.0);
+    const double tol = 1.0e-6;
+    return root.itp(func, 1.e-16, 1.0 / sqrt(h0sq_), tol, -1.0);
   }
 
   KOKKOS_INLINE_FUNCTION
