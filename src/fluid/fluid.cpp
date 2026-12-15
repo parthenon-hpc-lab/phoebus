@@ -380,6 +380,14 @@ std::shared_ptr<StateDescriptor> Initialize(ParameterInput *pin) {
   params.Add(parthenon::hist_param_key, hst_vars);
 
   // Fill Derived and Estimate Timestep
+  if (mhd) {
+    // Refresh the cell-centered B cache from the face field before every con2prim,
+    // including Parthenon's internal FillDerived after remeshing, where newly created
+    // blocks otherwise invert with c::bfield == 0.
+    physics->PreFillDerivedBlock = [](MeshBlockData<Real> *rc) {
+      b_ct::BlockFaceToCell(rc, IndexDomain::entire);
+    };
+  }
   physics->FillDerivedBlock = ConservedToPrimitive<MeshBlockData<Real>>;
   physics->EstimateTimestepBlock = EstimateTimestepBlock;
 
