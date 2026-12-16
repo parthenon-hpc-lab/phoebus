@@ -1,4 +1,4 @@
-# © 2021-2025. Triad National Security, LLC. All rights reserved.  This
+# © 2021-2026. Triad National Security, LLC. All rights reserved.  This
 # program was produced under U.S. Government contract 89233218CNA000001
 # for Los Alamos National Laboratory (LANL), which is operated by Triad
 # National Security, LLC for the U.S.  Department of Energy/National
@@ -32,17 +32,17 @@ dt          = 0.01      # time increment between outputs
 
 <parthenon/time>
 nlim        = -1        # cycle limit
-tlim        = 0.4       # time limit
+tlim        = 0.5       # time limit
 integrator  = rk2       # time integration algorithm
 ncycle_out  = 1        # interval for stdout summary info
-dt_init_fact = 1.e-6
+dt_init_fact = 1.0
 
 <parthenon/mesh>
-refinement = adaptive
+#refinement = adaptive
 numlevel = 3
 nghost = 4
 
-nx1         = 512        # Number of zones in X1-direction
+nx1         = 1024        # Number of zones in X1-direction
 x1min       = 0          # minimum value of X1
 x1max       = 1          # maximum value of X1
 ix1_bc      = gr_outflow # Inner-X1 boundary condition flag
@@ -64,7 +64,6 @@ num_threads = 1         # maximum number of OMP threads
 
 <parthenon/meshblock>
 nx1 = 32
-nx2 = 32
 
 <parthenon/refinement0>
 field = pressure
@@ -95,12 +94,13 @@ mhd = true
 
 <fixup>
 #enable_ceilings = true
+enable_floors = true
 #report_c2p_fails = false
-#floor_type = ConstantRhoSie
+floor_type = ConstantRhoSie
 rho0_floor = 1.e-3
 sie0_floor = 1.e-3
 ceiling_type = ConstantGamSie
-gam0_ceiling = 20.0
+gam0_ceiling = 30.0
 sie0_ceiling = 2.e3
 mhd_ceiling_type = ConstantBsqRat
 bsqorho0_ceiling = 2.e3
