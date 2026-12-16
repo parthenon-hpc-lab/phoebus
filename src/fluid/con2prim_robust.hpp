@@ -154,7 +154,8 @@ class Residual {
   Real compute_upper_bound() {
     auto func = [=](const Real x) { return aux_func(x); };
     root_find::RootFind root;
-    return root.itp(func, 1.e-16, 1.0 / sqrt(h0sq_), 1.e-3, -1.0);
+    const double tol = 1.0e-6;
+    return root.itp(func, 1.e-16, 1.0 / sqrt(h0sq_), tol, -1.0);
   }
 
   KOKKOS_INLINE_FUNCTION
@@ -402,7 +403,12 @@ class ConToPrim {
     }
 
     root_find::RootFind root(max_iter);
-    const Real mu = root.regula_falsi(res, 0.0, mu_r, rel_tolerance, v(c2p_mu));
+    root_find::RootFindStatus root_status;
+    const Real mu =
+        root.regula_falsi(res, 0.0, mu_r, rel_tolerance, v(c2p_mu), &root_status);
+    if (root_status == root_find::RootFindStatus::failure) {
+      return ConToPrimStatus::failure;
+    }
     v(c2p_mu) = mu;
 #if CON2PRIM_STATISTICS
     con2prim_statistics::Stats::add(root.iteration_count);

@@ -22,7 +22,6 @@ from argparse import ArgumentParser
 import numpy as np
 import sys
 
-import matplotlib
 import matplotlib.pyplot as plt
 
 # Assumes phdf in global python path
@@ -32,78 +31,82 @@ except ModuleNotFoundError:
     from phdf import phdf
 
 
+def get_profile(data, varname, lidx=0):
+    """Return (x, q) for a 1d dump as flat arrays sorted in x.
+
+    Blocks are concatenated and sorted, so this works for any block layout,
+    including AMR, where the number and order of blocks change between dumps.
+    """
+    q = data.Get(varname, False)
+    if q is None:
+        print(f"ERROR: variable {varname} not found in {data.file}!")
+        sys.exit(1)
+
+    # Parthenon returns (NB, k, j, i) for scalars and (NB, ncomp, k, j, i) for vectors.
+    if q.ndim == 5:
+        if not 0 <= lidx < q.shape[1]:
+            print(
+                f"ERROR: lidx={lidx} out of range for {varname} "
+                f"({q.shape[1]} components)"
+            )
+            sys.exit(1)
+        q = q[:, lidx]
+    elif lidx != 0:
+        print(f"ERROR: {varname} is a scalar; lidx must be 0")
+        sys.exit(1)
+    q = q[:, 0, 0, :]
+
+    # Use phoebus' coordinate output if present (correct for any geometry), otherwise
+    # the mesh cell centers.
+    if "g.c.coord" in data.Variables:
+        x = data.Get("g.c.coord", False)[:, 1, 0, 0, :]
+    else:
+        x = data.x
+
+    x = np.asarray(x).ravel()
+    q = np.asarray(q).ravel()
+    order = np.argsort(x)
+    return x[order], q[order]
+
+
 def plot_dump(
     filename,
     varname,
     savename=None,
-    cbar_label=None,
     x1bounds=None,
     lidx=0,
     filename0=None,
     log=True,
 ):
 
-    overlay_initial = filename0 is not None
-
-    data = phdf(filename)
-    if overlay_initial:
-        data0 = phdf(filename0)
-
     if savename is not None:
-        matplotlib.use("Agg")
+        plt.switch_backend("Agg")
 
-    q = data.Get(varname, False)
-    if q is None:
-        print("ERROR: variable not found!")
-        sys.exit()
+    x, q = get_profile(phdf(filename), varname, lidx)
+    overlay_initial = filename0 is not None
     if overlay_initial:
-        q0 = data0.Get(varname, False)
-        if q0 is None:
-            print("ERROR: variable not found in initial dump!")
-            sys.exit()
-    NB = q.shape[0]
+        x0, q0 = get_profile(phdf(filename0), varname, lidx)
 
     if log:
-        q = np.log10(np.abs(q))
-        if overlay_initial:
-            q0 = np.log10(np.abs(q0))
+        with np.errstate(divide="ignore"):
+            q = np.log10(np.abs(q))
+            if overlay_initial:
+                q0 = np.log10(np.abs(q0))
 
-    # We have to play this stupid game because
-    # outputs for variables of non-standard shape don't work
-    coordname = "g.c.coord"
-    coord = data.Get(coordname, False)
-    using_phoebus_coords = True
-    if coord is None:
-        x = data.x
-        using_phoebus_coords = False
-    else:
-        x = coord[:, 1, :, :, :]
-
-    # Aligned to cell centers if NONSTANDARD_SHAPE_IO_BROKEN
-    # but whatever
     if x1bounds is None:
         x1bounds = [x.min(), x.max()]
 
-    if cbar_label is None:
-        cbar_label = varname
-        if log:
-            cbar_label = r"$\log_{10}$" + cbar_label
-
     fig = plt.figure()
     p = fig.add_subplot(111)
-    for i in range(NB):
-        if using_phoebus_coords:
-            xplt = x[i, 0, 0, :]
-        else:
-            xplt = x[i, :]
-        p.plot(xplt, q[i, 0, 0, :, lidx], color="r")
-        if overlay_initial:
-            p.plot(xplt, q0[i, 0, 0, :, lidx], color="k", linestyle="--")
+    p.plot(x, q, color="r")
+    if overlay_initial:
+        p.plot(x0, q0, color="k", linestyle="--")
 
     plt.xlim(x1bounds[0], x1bounds[1])
 
+    label = f"{varname}[{lidx}]" if lidx != 0 else varname
     plt.xlabel(r"$x$")
-    plt.ylabel(r"$y$")
+    plt.ylabel(rf"$\log_{{10}}|${label}$|$" if log else label)
 
     if savename is None:
         plt.show()
@@ -143,8 +146,9 @@ if __name__ == "__main__":
     log = not args.linear
     postfix = ".pdf" if args.pdf else ".png"
     savename = None
-    if args.saveprefix is not "":
-        savename = args.saveprefix + str(i).rjust(5, "0") + postfix
+    if args.saveprefix != "":
+        nplot = args.nplot % len(args.files)
+        savename = args.saveprefix + str(nplot).rjust(5, "0") + postfix
     filename0 = None
     if args.initial:
         filename0 = args.files[0]
@@ -152,9 +156,9 @@ if __name__ == "__main__":
         args.files[args.nplot],
         args.varname,
         savename,
-        cbar_label=args.cbarlabel,
         x1bounds=args.xbounds,
         lidx=args.lidx,
         filename0=filename0,
         log=log,
     )
+
