@@ -50,7 +50,7 @@ class ADMSolver:
         Constructor for the ADMSolver class.
 
         Args:
-            problem (str): Which problem you want to generate ``phoebus`` input for. Options are 'StellarTable', 'TOV' (not implemented), and 'homologous' (not implemented).
+            problem (str): Which problem you want to generate ``phoebus`` input for. Options are 'StellarTable', 'TOV' (not implemented), and 'homologous'.
             DATPATH (str): Desired directory to save file(s) in.
             EOSPATH (str): Path and filename pointing to the *.h5 tabulated equation of state.
             eos_type (str, optional): The type of tabulated EOS. Options are 'StellarCollapse' or 'Helmholtz'; default is 'StellarCollapse'
@@ -164,14 +164,11 @@ class ADMSolver:
 
         '''
 
-        if self.problem == 'stellartable':
+        if self.problem == 'stellartable' or self.problem == 'homologous':
             prof = np.loadtxt(self.DATPATH)
 
         elif self.problem == 'tov':
             raise UserWarning('TOV problem not currently supported for initialization. Refer to `scripts/python/grsolver` for deprecated methods.')
-
-        elif self.problem == 'homologous':
-            raise UserWarning('Homologous collapse problem not currently supported for initialization. Refer to `scripts/python/grsolver` for deprecated methods.')
         
         else:
             raise UserWarning(f'{self.problem} problem is not implemented in this pipeline.')
@@ -213,6 +210,10 @@ class ADMSolver:
             else:
                 raise UserWarning(f'StellarCollapse style EOS {self.eos_type} not currently supported for CCSNe initialization.')
             
+            self.rho = self.rho0 + u / c ** 2.0  # energy density
+
+        # ideal gas, no eos needed here
+        elif self.problem == "homologous":
             self.rho = self.rho0 + u / c ** 2.0  # energy density
 
         # the rest of our data will need interpolators to map to the new phoebus grid

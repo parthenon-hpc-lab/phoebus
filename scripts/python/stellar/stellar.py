@@ -16,6 +16,8 @@ from progenitors import get_MESA_profile, get_KEPLER_profile, get_GR1D_profile
 from progenitors import wmavg, interp_to_eulerian, fixup_rad_vel
 from progenitors import save_raw_profile, save_ADM_profile
 
+from homologous import yahil_profile
+
 # deprecated, for testing only
 from progenitors import subsample_depr
 
@@ -42,6 +44,15 @@ def get_params( parser ) -> None:
     parser.add_argument('--atbounce', action='store_true', default=False)
     parser.add_argument('--timestamp', type=float, default=0.0)
 
+    # ----- homologous options
+    parser.add_argument('--homologous-t0', type=float, default=2.)
+    parser.add_argument('--homologous-rmax', type=float, default=5e9)
+    parser.add_argument('--homologous-dr', type=int, default=1024)
+
+    # corresponds roughly to central values for an 18 Msun model from KEPLER (S16)
+    parser.add_argument('--homologous-rhoc', type=float, default=8.5E+09)
+    parser.add_argument('--homologous-pc', type=float, default=7.1E+27)
+
     # ----- progenitor processing
     parser.add_argument('--wma-all', action = 'store_true', default=False)
     parser.add_argument('--wma-vel', action = 'store_true', default=False)
@@ -60,6 +71,7 @@ def get_params( parser ) -> None:
     parser.add_argument('--adm-problem', type=str, default='stellartable')
     parser.add_argument('--eos-path', type=str)
     parser.add_argument('--eos-type', type=str, default='stellarcollapse')
+    parser.add_argument('--eos-gamma', type=float, default=(1.33))
 
     # -- grid construction methods
     parser.add_argument('--use-def-rad', action = 'store_true', default=False)
@@ -134,8 +146,14 @@ def main( ):
 
         params.timestamp = time
 
-    # we leave the resolution and primitives as-is for GR1D models since they're evolved.
-    if params.model_type.lower() != 'gr1d':
+    # if homologous collapse, we make a profile!
+    elif params.model_type.lower() == 'homologous':
+        if params.verbose: print('>>> generating homologous (self similar) collapse profile (Yahil 1983)')
+        r = np.linspace(0, params.homologous_rmax, params.homologous_dr)
+        prof_raw = yahil_profile( r, params.homologous_t0, params.homologous_pc, params.homologous_rhoc, params.eos_gamma)
+
+    # we leave the resolution and primitives as-is for GR1D models since they're evolved, same for homologous collapse
+    if params.model_type.lower() != 'gr1d' and params.model_type.lower() != 'homologous':
         
         # default
         if not params.depr:
@@ -162,7 +180,7 @@ def main( ):
 
         elif params.wma_vel:
             prof_raw[:, 1] = wmavg( prof_raw[:, 1], params.wma_n, params.wma_exp)
-
+    
     # make sure our save directories exists...
     if not os.path.exists( params.save_path ):
         os.makedirs( params.save_path )
