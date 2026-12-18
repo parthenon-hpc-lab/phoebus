@@ -5,22 +5,25 @@ and details on the default settings.
 this doc is NOT for use and only serves to explain all possible input parameters. 
 if you have questions, feel free to reach out to me on slack or through github!
 
-    law. 25 jun 2026
+    law. 18 dec 26
 ----------------------------------------------------------------------------------
 parameter           default (example, if required)      description + defaults + options
 
---model-path        ../lawhite/mesa/15m_at_cc.dat       absolute or relative path to input model/data
+--model-path        ../lawhite/mesa/15m_at_cc.dat       absolute or relative path to input model/data (can be blank for Goldreich/Yahil profiles)
 --model-name        aag21                               desired name/id for your model
---model-type        MESA                                type of model (options: MESA, GR1D, KEPLER)
+--model-type        MESA                                type of model (options: MESA, GR1D, KEPLER, Goldreich, Yahil)
 --model-header      -1                                  (optional) line number (zero-indexed) of the profile header (if < 0, goes to defaults - MESA: 4, KEPLER: 1).
 --atbounce                                              (bool) if using a GR1D model, pulls data files at bounce
 --timestamp         0.3                                 (optional) if using a GR1D model and atbounce = false, gets data from timestep (in seconds) 
 
---homologous-t0     2.0                                 (optional) initialization time (seconds before bounce)
---homologous-rmax   5e9                                 (optional) outer radius of homologous collapse grid (inner set to 0)
---homologous-dr     1024                                (optional) grid spacing for homologous collapse
---homologous-rhoc   8.5e9                               (optional) central density (sets physical scaling)
---homologous-pc     7.1e27                              (optional) central pressure (sets physical scaling)
+--homologous-rmax   5e9                                 (optional) outer radius of homologous collapse grid (5e9 recommended for Yahil, 3e8 recommended for Goldreich)
+--homologous-grid   1024                                (optional) grid spacing for homologous collapse
+
+--goldreich-mass    1.4                                 (optional) mass (in solar masses) of core generated for the homologous collapse
+
+--yahil-t0          2.0                                 (optional) self similar collapse, initialization time (seconds before bounce)
+--yahil-density     8.5e9                               (optional) self similar collapse, central density (sets physical scaling)
+--yahil-pressure    7.1e27                              (optional) self similar collapse, central pressure (sets physical scaling)
 
 --wma-vel                                               (optional, bool) enables weighted mean averaging for velocity
 --wma-all                                               (optional, bool) enables weighted mean averaging for all primitives in profile
@@ -38,7 +41,7 @@ parameter           default (example, if required)      description + defaults +
 --adm-problem       StellarTable                        (optional) type of ADM interpolation to use, default: StellarCollapse (options: StellarCollapse, tov, homologous)                       
 --eos-path          ../grsolver/SFHo.h5                 absolute or relative path to eos table (must be *.h5 file)
 --eos-type          StellarCollapse                     type of tabulated eos, default: StellarCollapse (options: StellarCollapse, Helmholtz, IdealGas)
---eos-gamma         1.33                                (optional) polytropic index for ideal gas during homologous collapse               
+--eos-gamma         1.33                                (optional) polytropic index for ideal gas during Yahil self similar collapse               
 
 --use-rhocut                                            (bool) enables a density-only cut for the new grid. default option if no ADM grid flags are included.
 --rhocut            2.0e3                               (optional) if using rhocut, the density to truncate at in g/cm^
