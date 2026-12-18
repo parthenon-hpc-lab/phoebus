@@ -16,6 +16,8 @@ from progenitors import get_MESA_profile, get_KEPLER_profile, get_GR1D_profile
 from progenitors import wmavg, interp_to_eulerian, fixup_rad_vel
 from progenitors import save_raw_profile, save_ADM_profile
 
+from homologous import yahil_profile, gw80_profile
+
 # deprecated, for testing only
 from progenitors import subsample_depr
 
@@ -42,6 +44,19 @@ def get_params( parser ) -> None:
     parser.add_argument('--atbounce', action='store_true', default=False)
     parser.add_argument('--timestamp', type=float, default=0.0)
 
+    # ----- homologous options
+    parser.add_argument('--homologous-rmax', type=float, default=5e9)
+    parser.add_argument('--homologous-grid', type=int, default=1024)
+
+    # ----- homologous, goldreich & weber 1980
+    parser.add_argument('--goldreich-mass', type=float, default=1.4)
+
+    # ----- homologous, yahil 1983
+    # corresponds roughly to central values for an 18 Msun model from KEPLER (S16)
+    parser.add_argument('--yahil-density', type=float, default=8.5E+09)
+    parser.add_argument('--yahil-pressure', type=float, default=7.1E+27)
+    parser.add_argument('--yahil-t0', type=float, default=2.)
+
     # ----- progenitor processing
     parser.add_argument('--wma-all', action = 'store_true', default=False)
     parser.add_argument('--wma-vel', action = 'store_true', default=False)
@@ -60,6 +75,7 @@ def get_params( parser ) -> None:
     parser.add_argument('--adm-problem', type=str, default='stellartable')
     parser.add_argument('--eos-path', type=str)
     parser.add_argument('--eos-type', type=str, default='stellarcollapse')
+    parser.add_argument('--eos-gamma', type=float, default=(1.33))
 
     # -- grid construction methods
     parser.add_argument('--use-def-rad', action = 'store_true', default=False)
@@ -111,8 +127,13 @@ def main( ):
     get_params( parser ) # getting all of the possible parameters
     params = parser.parse_args() # parameters!
 
+    allowed_models = ['mesa', 'kepler', 'gr1d', 'yahil', 'goldreich']
+
+    if params.model_type.lower() not in allowed_models:
+        raise UserWarning(f'Model type {params.model_type} not currently supported in this pipeline.')
+                    
     # reading the intitial profile
-    if params.model_type.lower() == 'mesa':
+    elif params.model_type.lower() == 'mesa':
         if params.model_header >= 0:
             prof_raw = get_MESA_profile( params.model_path, params.model_header, params.verbose)
         else:
@@ -134,8 +155,19 @@ def main( ):
 
         params.timestamp = time
 
-    # we leave the resolution and primitives as-is for GR1D models since they're evolved.
-    if params.model_type.lower() != 'gr1d':
+    # if homologous collapse, we make a profile!
+    elif params.model_type.lower() == 'yahil':
+        if params.verbose: print('>>> generating homologous (self similar) collapse profile (Yahil 1983)')
+        r = np.linspace(0.1, params.homologous_rmax, params.homologous_grid)
+        prof_raw = yahil_profile( r, params.yahil_t0, params.yahil_pressure, params.yahil_density, params.eos_gamma)
+
+    elif params.model_type.lower() == 'goldreich':
+            if params.verbose: print('>>> generating homologous collapse profile (Goldreich & Weber 1980)')
+            prof_raw = gw80_profile(params.goldreich_mass, params.homologous_rmax, n=params.homologous_grid)
+
+    # we leave the resolution and primitives as-is for GR1D models since they're evolved, same for homologous collapse
+    unaltered_grid = ['yahil', 'goldreich', 'gr1d']
+    if params.model_type.lower() not in unaltered_grid:
         
         # default
         if not params.depr:
@@ -162,7 +194,7 @@ def main( ):
 
         elif params.wma_vel:
             prof_raw[:, 1] = wmavg( prof_raw[:, 1], params.wma_n, params.wma_exp)
-
+    
     # make sure our save directories exists...
     if not os.path.exists( params.save_path ):
         os.makedirs( params.save_path )
