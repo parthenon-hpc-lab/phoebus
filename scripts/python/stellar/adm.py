@@ -214,7 +214,7 @@ class ADMSolver:
 
         # ideal gas, no eos needed here
         elif self.problem == "homologous":
-            self.rho = self.rho0 + u / c ** 2.0  # energy density
+            self.rho = self.rho0 + (eps/self.rho0) / c ** 2.0  # energy density
 
         # the rest of our data will need interpolators to map to the new phoebus grid
         self.v_int      = self.interp( vel )

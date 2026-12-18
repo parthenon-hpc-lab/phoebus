@@ -37,7 +37,7 @@ parameter           default (example, if required)      description + defaults +
 
 --adm-problem       StellarTable                        (optional) type of ADM interpolation to use, default: StellarCollapse (options: StellarCollapse, tov, homologous)                       
 --eos-path          ../grsolver/SFHo.h5                 absolute or relative path to eos table (must be *.h5 file)
---eos-type          StellarCollapse                     type of tabulated eos, default: StellarCollapse (options: StellarCollapse, Helmholtz)
+--eos-type          StellarCollapse                     type of tabulated eos, default: StellarCollapse (options: StellarCollapse, Helmholtz, IdealGas)
 --eos-gamma         1.33                                (optional) polytropic index for ideal gas during homologous collapse               
 
 --use-rhocut                                            (bool) enables a density-only cut for the new grid. default option if no ADM grid flags are included.

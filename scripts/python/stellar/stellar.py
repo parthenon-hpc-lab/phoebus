@@ -149,7 +149,7 @@ def main( ):
     # if homologous collapse, we make a profile!
     elif params.model_type.lower() == 'homologous':
         if params.verbose: print('>>> generating homologous (self similar) collapse profile (Yahil 1983)')
-        r = np.linspace(0, params.homologous_rmax, params.homologous_dr)
+        r = np.linspace(0.1, params.homologous_rmax, params.homologous_dr)
         prof_raw = yahil_profile( r, params.homologous_t0, params.homologous_pc, params.homologous_rhoc, params.eos_gamma)
 
     # we leave the resolution and primitives as-is for GR1D models since they're evolved, same for homologous collapse
