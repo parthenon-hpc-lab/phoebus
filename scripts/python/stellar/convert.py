@@ -140,7 +140,7 @@ def make_info_file( rhoc: float, M0: float, R0: float, T0: float, prof_conv: np.
 
         # --- eos bounds
         # we only write these for a stellarcollapse eos.
-        if eos_type.lower() != 'stellarcollapse':
+        if eos_type.lower() == 'stellarcollapse':
             bounds = get_eos_bounds(EOSPATH, eos_type)
 
             fout.write('# -----bounds, equation of state [phb]\n')
